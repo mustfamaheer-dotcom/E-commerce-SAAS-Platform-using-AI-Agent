@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { RootState } from '../../store';
 import { useAppTheme } from '../../contexts/ThemeContext';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 
 interface FloatingIslandNavbarProps {
   storeName?: string;
@@ -68,8 +68,8 @@ export const FloatingIslandNavbar: React.FC<FloatingIslandNavbarProps> = ({
     }
     const tid = localStorage.getItem('techzone_active_store_id') || '';
     if (!tid) return;
-    fetch(`${API_BASE_URL}/categories?tenant_id=${tid}`)
-      .then((r) => r.json())
+    api
+      .get<any[]>(`/categories?tenant_id=${tid}`)
       .then((data) => {
         if (Array.isArray(data)) setInternalCategories(data);
       })

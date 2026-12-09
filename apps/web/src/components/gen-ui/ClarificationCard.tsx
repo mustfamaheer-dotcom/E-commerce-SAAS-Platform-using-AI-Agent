@@ -1,7 +1,7 @@
 // apps/web/src/components/gen-ui/ClarificationCard.tsx
 import React, { useState, useEffect } from 'react';
 import { PackagePlus, FolderPlus, Check, Image as ImageIcon, UploadCloud } from 'lucide-react';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 
 export interface SlotField {
   field: string;
@@ -41,8 +41,8 @@ export const ClarificationCard: React.FC<ClarificationCardProps> = ({ data, onSu
   useEffect(() => {
     const tid = localStorage.getItem('techzone_active_store_id') || 'tenant-moustafa-tech';
     const fetchCats = () => {
-      fetch(`${API_BASE_URL}/categories?tenant_id=${tid}`)
-        .then((r) => r.json())
+      api
+        .get<any[]>(`/categories?tenant_id=${tid}`)
         .then((cats) => {
           if (Array.isArray(cats) && cats.length > 0) {
             setDynamicCategories(cats.map((c) => c.name || c.name_ar));

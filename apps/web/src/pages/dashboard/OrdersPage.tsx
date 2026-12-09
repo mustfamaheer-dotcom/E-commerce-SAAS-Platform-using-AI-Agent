@@ -24,7 +24,7 @@ import {
   ShieldCheck,
   ArrowUpRight,
 } from 'lucide-react';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 import { copyToClipboard } from '../../utils/clipboard';
 
 interface OrdersPageProps {
@@ -50,24 +50,16 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ tenantId }) => {
     try {
       const url =
         selectedStatus === 'ALL'
-          ? `${API_BASE_URL}/orders?tenant_id=${activeTid}`
-          : `${API_BASE_URL}/orders?tenant_id=${activeTid}&status=${selectedStatus}`;
-      const res = await fetch(url, {
-        headers: {
-          'X-Tenant-ID': activeTid,
-        },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          setOrders(data);
-          // If no order is selected or current selected is not in data, pick the first
-          if (data.length > 0 && !selectedOrderId) {
-            setSelectedOrderId(data[0].id);
-          }
-        } else {
-          setOrders([]);
+          ? `/orders?tenant_id=${activeTid}`
+          : `/orders?tenant_id=${activeTid}&status=${selectedStatus}`;
+      const data = await api.get<any[]>(url, { 'X-Tenant-ID': activeTid });
+      if (Array.isArray(data)) {
+        setOrders(data);
+        if (data.length > 0 && !selectedOrderId) {
+          setSelectedOrderId(data[0].id);
         }
+      } else {
+        setOrders([]);
       }
     } catch (_) {
       setOrders([]);
@@ -93,11 +85,11 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({ tenantId }) => {
 
   const handleUpdateStatus = async (orderId: string, nextStatus: string) => {
     try {
-      await fetch(`${API_BASE_URL}/orders/${orderId}/status?tenant_id=${activeTid}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'X-Tenant-ID': activeTid },
-        body: JSON.stringify({ status: nextStatus, note: `Staff marked order as ${nextStatus}` }),
-      });
+      await api.put(
+        `/orders/${orderId}/status?tenant_id=${activeTid}`,
+        { status: nextStatus, note: `Staff marked order as ${nextStatus}` },
+        { 'X-Tenant-ID': activeTid }
+      );
       setActionSuccessMsg(`تم تحديث حالة الطلب #${orderId} إلى: ${nextStatus}`);
       setTimeout(() => setActionSuccessMsg(null), 3500);
       await loadOrders();

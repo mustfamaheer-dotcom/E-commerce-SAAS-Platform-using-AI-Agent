@@ -54,6 +54,10 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
       setErrorMsg('يرجى إدخال البريد الإلكتروني');
       return;
     }
+    if (password.length < 6) {
+      setErrorMsg('كلمة المرور يجب أن تكون 6 أحرف على الأقل');
+      return;
+    }
 
     setIsLoading(true);
     try {
@@ -69,7 +73,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
       onSuccess(user);
     } catch (err: any) {
       setIsLoading(false);
-      setErrorMsg('حدث خطأ أثناء إنشاء الحساب، يرجى المحاولة مرة أخرى.');
+      setErrorMsg(err?.message || 'حدث خطأ أثناء إنشاء الحساب، يرجى المحاولة مرة أخرى.');
     }
   };
 

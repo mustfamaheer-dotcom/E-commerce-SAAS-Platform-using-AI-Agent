@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { UploadCloud, CheckCircle2, Sparkles, Palette } from 'lucide-react';
 import { useAppTheme } from '../contexts/ThemeContext';
-import { API_BASE_URL } from '../services/api';
+import { api } from '../services/api';
 
 interface LogoUploaderProps {
   tenantId?: string;
@@ -31,16 +31,9 @@ export const LogoUploader: React.FC<LogoUploaderProps> = ({ tenantId, onThemeGen
     formData.append('file', file);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/stores/me/logo?tenant_id=${activeTid}`, {
-        method: 'POST',
-        headers: {
-          'X-Tenant-ID': activeTid,
-        },
-        body: formData,
+      const data = await api.post<any>(`/stores/me/logo?tenant_id=${activeTid}`, formData, {
+        'X-Tenant-ID': activeTid,
       });
-
-      if (!res.ok) throw new Error('فشل رفع الشعار');
-      const data = await res.json();
       const theme = data.theme;
       const logoUrl = data.logo_url || theme?.logoUrl;
 

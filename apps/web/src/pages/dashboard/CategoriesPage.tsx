@@ -15,7 +15,7 @@ import {
   AlertCircle,
   ExternalLink,
 } from 'lucide-react';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 
 interface CategoriesPageProps {
   tenantId?: string;
@@ -41,22 +41,12 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ tenantId }) => {
       return;
     }
     try {
-      const [catRes, prodRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/categories?tenant_id=${activeTid}`),
-        fetch(`${API_BASE_URL}/products?tenant_id=${activeTid}`),
+      const [catData, prodData] = await Promise.all([
+        api.get<any[]>(`/categories?tenant_id=${activeTid}`),
+        api.get<any[]>(`/products?tenant_id=${activeTid}`),
       ]);
-      if (catRes.ok) {
-        const catData = await catRes.json();
-        setCategories(Array.isArray(catData) ? catData : []);
-      } else {
-        setCategories([]);
-      }
-      if (prodRes.ok) {
-        const prodData = await prodRes.json();
-        setProducts(Array.isArray(prodData) ? prodData : []);
-      } else {
-        setProducts([]);
-      }
+      setCategories(Array.isArray(catData) ? catData : []);
+      setProducts(Array.isArray(prodData) ? prodData : []);
     } catch (_) {
       setCategories([]);
       setProducts([]);
@@ -72,24 +62,18 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ tenantId }) => {
     if (!nameAr.trim()) return;
     setIsAdding(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/categories?tenant_id=${activeTid}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name_ar: nameAr.trim(),
-          slug: slug.trim() || undefined,
-          product_ids: selectedProductIds,
-        }),
+      await api.post(`/categories?tenant_id=${activeTid}`, {
+        name_ar: nameAr.trim(),
+        slug: slug.trim() || undefined,
+        product_ids: selectedProductIds,
       });
-      if (res.ok) {
-        setSuccessMsg(`تم إنشاء القسم "${nameAr}" وربط ${selectedProductIds.length} منتج بنجاح`);
-        setNameAr('');
-        setSlug('');
-        setSelectedProductIds([]);
-        setProductSearch('');
-        setTimeout(() => setSuccessMsg(null), 3500);
-        await loadData();
-      }
+      setSuccessMsg(`تم إنشاء القسم "${nameAr}" وربط ${selectedProductIds.length} منتج بنجاح`);
+      setNameAr('');
+      setSlug('');
+      setSelectedProductIds([]);
+      setProductSearch('');
+      setTimeout(() => setSuccessMsg(null), 3500);
+      await loadData();
     } finally {
       setIsAdding(false);
     }
@@ -97,7 +81,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ tenantId }) => {
 
   const handleDelete = async (id: string, name: string) => {
     if (!window.confirm(`هل أنت متأكد من حذف القسم "${name}"؟ ستصبح المنتجات التابعة له غير مصنفة.`)) return;
-    await fetch(`${API_BASE_URL}/categories/${id}?tenant_id=${activeTid}`, { method: 'DELETE' });
+    await api.delete(`/categories/${id}?tenant_id=${activeTid}`);
     await loadData();
   };
 

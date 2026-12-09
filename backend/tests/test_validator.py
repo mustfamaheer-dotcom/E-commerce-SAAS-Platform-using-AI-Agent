@@ -15,7 +15,7 @@ class TestSqlValidatorSecurity(unittest.TestCase):
         self.assertIn("tenant-demo-01", sanitized)
 
     def test_02_valid_select_top_equivalent(self):
-        sql = "SELECT name, list_price FROM production_products LIMIT 5;"
+        sql = "SELECT name_ar, price FROM products LIMIT 5;"
         sanitized, _ = validate_and_sanitize_sql(sql, tenant_id="tenant-demo-01")
         self.assertIn("LIMIT 5", sanitized.upper())
 

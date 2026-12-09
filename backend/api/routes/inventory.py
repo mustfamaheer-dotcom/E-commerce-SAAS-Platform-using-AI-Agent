@@ -5,6 +5,8 @@ from pydantic import BaseModel
 
 from backend.db.database import get_db
 from backend.models import Product
+from backend.models.user import User
+from backend.core.auth import get_current_tenant_id, require_tenant_staff
 
 router = APIRouter(prefix="/inventory", tags=["Inventory Management"])
 
@@ -18,13 +20,12 @@ from typing import Optional
 
 @router.get("")
 def get_inventory(
-    tenant_id: Optional[str] = "tenant-moustafa-tech",
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
     limit: Optional[int] = 300,
     db: Session = Depends(get_db),
 ):
-    query = db.query(Product)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
+    query = db.query(Product).filter_by(tenant_id=tenant_id)
     query = query.order_by(Product.stock_qty.asc())
     if limit:
         query = query.limit(limit)
@@ -48,13 +49,11 @@ def get_inventory(
 def update_stock(
     product_id: str,
     payload: StockAdjustPayload,
-    tenant_id: Optional[str] = "tenant-moustafa-tech",
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
     db: Session = Depends(get_db),
 ):
-    query = db.query(Product).filter_by(id=product_id)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    prod = query.first()
+    prod = db.query(Product).filter_by(id=product_id, tenant_id=tenant_id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found")
 

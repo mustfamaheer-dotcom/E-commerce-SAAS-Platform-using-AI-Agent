@@ -1,7 +1,7 @@
 // apps/web/src/pages/dashboard/AuditLogPage.tsx
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, Filter, X, Code2 } from 'lucide-react';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 
 export interface AuditActionItem {
   id: string;
@@ -30,8 +30,8 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({ tenantId }) => {
       setActions([]);
       return;
     }
-    fetch(`${API_BASE_URL}/orders/audit-logs?tenant_id=${activeTid}`)
-      .then((r) => r.json())
+    api
+      .get<AuditActionItem[]>(`/orders/audit-logs?tenant_id=${activeTid}`)
       .then((data) => {
         if (Array.isArray(data)) setActions(data);
         else setActions([]);

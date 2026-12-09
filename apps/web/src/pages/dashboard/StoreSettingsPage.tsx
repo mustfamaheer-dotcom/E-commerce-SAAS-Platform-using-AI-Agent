@@ -17,7 +17,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { LogoUploader } from '../../components/LogoUploader';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 
 const EGYPTIAN_GOVERNORATES = [
   'القاهرة',
@@ -87,8 +87,8 @@ export const StoreSettingsPage: React.FC<StoreSettingsPageProps> = ({ tenantId }
 
   useEffect(() => {
     if (!activeTid) return;
-    fetch(`${API_BASE_URL}/stores/me?tenant_id=${activeTid}`)
-      .then((r) => r.json())
+    api
+      .get<any>(`/stores/me?tenant_id=${activeTid}`)
       .then((data) => {
         if (data.tenant?.name) setStoreName(data.tenant.name);
         if (data.settings?.contactEmail) setEmail(data.settings.contactEmail);
@@ -139,17 +139,13 @@ export const StoreSettingsPage: React.FC<StoreSettingsPageProps> = ({ tenantId }
     setIsSaved(false);
 
     try {
-      await fetch(`${API_BASE_URL}/stores/me?tenant_id=${activeTid}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: storeName,
-          contact_email: email,
-          contact_phone: phone,
-          governorate: governorate,
-          shipping_zones: { default_rate: parseFloat(carrierRate) || 45, carrier: 'Bosta Express' },
-          social_links: socials,
-        }),
+      await api.put(`/stores/me?tenant_id=${activeTid}`, {
+        name: storeName,
+        contact_email: email,
+        contact_phone: phone,
+        governorate: governorate,
+        shipping_zones: { default_rate: parseFloat(carrierRate) || 45, carrier: 'Bosta Express' },
+        social_links: socials,
       });
 
       window.dispatchEvent(

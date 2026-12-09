@@ -22,7 +22,7 @@ import {
   YAxis,
 } from 'recharts';
 import { ShapExplanationBars, ShapDriver } from './ShapExplanationBars';
-import { useTheme } from '../../hooks/useTheme';
+import { useAppTheme as useTheme } from '../../contexts/ThemeContext';
 
 export interface ForecastHistoryPoint {
   report_date: string;

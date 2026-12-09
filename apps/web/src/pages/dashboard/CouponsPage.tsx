@@ -1,7 +1,7 @@
 // apps/web/src/pages/dashboard/CouponsPage.tsx
 import React, { useState, useEffect } from 'react';
 import { Tag, Plus, Trash2, CheckCircle2, TicketPercent } from 'lucide-react';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 
 interface CouponsPageProps {
   tenantId?: string;
@@ -23,13 +23,8 @@ export const CouponsPage: React.FC<CouponsPageProps> = ({ tenantId }) => {
       return;
     }
     try {
-      const res = await fetch(`${API_BASE_URL}/coupons?tenant_id=${activeTid}`);
-      if (res.ok) {
-        const data = await res.json();
-        setCoupons(Array.isArray(data) ? data : []);
-      } else {
-        setCoupons([]);
-      }
+      const data = await api.get<any[]>(`/coupons?tenant_id=${activeTid}`);
+      setCoupons(Array.isArray(data) ? data : []);
     } catch (_) {
       setCoupons([]);
     }
@@ -44,15 +39,11 @@ export const CouponsPage: React.FC<CouponsPageProps> = ({ tenantId }) => {
     if (!code.trim() || !value) return;
     setIsAdding(true);
     try {
-      await fetch(`${API_BASE_URL}/coupons?tenant_id=${activeTid}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: code.trim().toUpperCase(),
-          type,
-          value: parseFloat(value),
-          min_order: parseFloat(minOrder) || 0,
-        }),
+      await api.post(`/coupons?tenant_id=${activeTid}`, {
+        code: code.trim().toUpperCase(),
+        type,
+        value: parseFloat(value),
+        min_order: parseFloat(minOrder) || 0,
       });
       setCode('');
       setValue('');
@@ -65,7 +56,7 @@ export const CouponsPage: React.FC<CouponsPageProps> = ({ tenantId }) => {
 
   const handleDelete = async (id: string, codeStr: string) => {
     if (!window.confirm(`هل أنت متأكد من حذف الكوبون "${codeStr}"؟`)) return;
-    await fetch(`${API_BASE_URL}/coupons/${id}?tenant_id=${activeTid}`, { method: 'DELETE' });
+    await api.delete(`/coupons/${id}?tenant_id=${activeTid}`);
     await loadCoupons();
   };
 

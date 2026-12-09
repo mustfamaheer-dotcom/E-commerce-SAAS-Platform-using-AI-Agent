@@ -243,7 +243,7 @@ export const GEN_UI_COMPONENTS: Record<string, string> = {
   analytics_dashboard: 'AnalyticsDashboardCard',
   clarification: 'ClarificationCard',
   sales_forecast: 'SalesForecastCard',
-  analytics_result: 'AnalyticsResultCard',
+  analytics_result: 'AnalyticsDashboardCard',
   bulk_price_preview: 'BulkPricePreviewCard',
   product_update_preview: 'ProductUpdatePreviewCard',
   inventory_alerts: 'InventoryAlertsList',

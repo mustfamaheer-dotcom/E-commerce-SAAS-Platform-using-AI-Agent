@@ -27,7 +27,7 @@ import { GenUiRegistry } from '../../components/chat/GenUiRegistry';
 import { useAgentStream } from '../../hooks/useAgentStream';
 import { ThinkingBubble } from '../../components/chat/ThinkingBubble';
 import { StreamingMessage } from '../../components/chat/StreamingMessage';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 
 export interface ChatMessage {
   id: string;
@@ -98,11 +98,7 @@ export const ChatCommandCenter: React.FC<ChatCommandCenterProps> = ({
     }
     const newTitle = editingTitle.trim();
     try {
-      await fetch(`${API_BASE_URL}/agent/sessions/${sessionId}?tenant_id=${activeTid}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: newTitle }),
-      });
+      await api.patch(`/agent/sessions/${sessionId}?tenant_id=${activeTid}`, { title: newTitle });
       setSessions((prev) =>
         prev.map((s) => (s.id === sessionId ? { ...s, title: newTitle } : s))
       );
@@ -118,9 +114,7 @@ export const ChatCommandCenter: React.FC<ChatCommandCenterProps> = ({
     if (!window.confirm('هل أنت متأكد من حذف هذه المحادثة بالكامل؟')) return;
 
     try {
-      await fetch(`${API_BASE_URL}/agent/sessions/${sessionId}?tenant_id=${activeTid}`, {
-        method: 'DELETE',
-      });
+      await api.delete(`/agent/sessions/${sessionId}?tenant_id=${activeTid}`);
       setSessions((prev) => {
         const remaining = prev.filter((s) => s.id !== sessionId);
         if (currentSessionId === sessionId) {
@@ -149,43 +143,40 @@ export const ChatCommandCenter: React.FC<ChatCommandCenterProps> = ({
   const [streamingTokens, setStreamingTokens] = useState<string>('');
   const [streamingCardType, setStreamingCardType] = useState<string | null>(null);
   const [streamingCardPayload, setStreamingCardPayload] = useState<any>(null);
+  const streamingTokensRef = useRef<string>('');
+  const streamingCardTypeRef = useRef<string | null>(null);
+  const streamingCardPayloadRef = useRef<any>(null);
 
   const loadSessions = async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/agent/sessions?tenant_id=${activeTid}`);
-      if (res.ok) {
-        const data = await res.json();
-        setSessions(data);
-        if (data.length > 0 && !currentSessionId) {
-          setCurrentSessionId(data[0].id);
-        } else if (!currentSessionId) {
-          const freshId = `sess_${activeTid.replace(/[^a-zA-Z0-9]/g, '')}_main`;
-          setCurrentSessionId(freshId);
-        }
+      const data = await api.get<any[]>(`/agent/sessions?tenant_id=${activeTid}`);
+      setSessions(data);
+      if (data.length > 0 && !currentSessionId) {
+        setCurrentSessionId(data[0].id);
+      } else if (!currentSessionId) {
+        const freshId = `sess_${activeTid.replace(/[^a-zA-Z0-9]/g, '')}_main`;
+        setCurrentSessionId(freshId);
       }
     } catch (_) {}
   };
 
   const loadSessionMessages = async (sessId: string) => {
     try {
-      const res = await fetch(`${API_BASE_URL}/agent/sessions/${sessId}?tenant_id=${activeTid}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.messages && data.messages.length > 0) {
-          setMessages(
-            data.messages.map((m: any) => ({
-              id: m.id,
-              role: m.role,
-              content: m.content,
-              cardType: m.cardType,
-              payload: m.payload,
-              timestamp: m.createdAt
-                ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                : '',
-            }))
-          );
-          return;
-        }
+      const data = await api.get<any>(`/agent/sessions/${sessId}?tenant_id=${activeTid}`);
+      if (data.messages && data.messages.length > 0) {
+        setMessages(
+          data.messages.map((m: any) => ({
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            cardType: m.cardType,
+            payload: m.payload,
+            timestamp: m.createdAt
+              ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : '',
+          }))
+        );
+        return;
       }
     } catch (_) {}
 
@@ -218,16 +209,12 @@ export const ChatCommandCenter: React.FC<ChatCommandCenterProps> = ({
 
   const handleStartNewSession = async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/agent/sessions?tenant_id=${activeTid}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: 'محادثة جديدة', tenant_id: activeTid }),
+      const data = await api.post<any>(`/agent/sessions?tenant_id=${activeTid}`, {
+        title: 'محادثة جديدة',
+        tenant_id: activeTid,
       });
-      if (res.ok) {
-        const data = await res.json();
-        setCurrentSessionId(data.id);
-        await loadSessions();
-      }
+      setCurrentSessionId(data.id);
+      await loadSessions();
     } catch (_) {}
   };
 
@@ -246,6 +233,9 @@ export const ChatCommandCenter: React.FC<ChatCommandCenterProps> = ({
     setInputText('');
 
     // Reset stream accumulators
+    streamingTokensRef.current = '';
+    streamingCardTypeRef.current = null;
+    streamingCardPayloadRef.current = null;
     setStreamingTokens('');
     setStreamingCardType(null);
     setStreamingCardPayload(null);
@@ -258,9 +248,12 @@ export const ChatCommandCenter: React.FC<ChatCommandCenterProps> = ({
       },
       {
         onToken: (tok) => {
-          setStreamingTokens((prev) => prev + tok);
+          streamingTokensRef.current += tok;
+          setStreamingTokens(streamingTokensRef.current);
         },
         onCard: (cardType, payload) => {
+          streamingCardTypeRef.current = cardType;
+          streamingCardPayloadRef.current = payload;
           setStreamingCardType(cardType);
           setStreamingCardPayload(payload);
         },
@@ -268,12 +261,15 @@ export const ChatCommandCenter: React.FC<ChatCommandCenterProps> = ({
           const aiMsg: ChatMessage = {
             id: `ai_${Date.now()}`,
             role: 'assistant',
-            content: data.reply || streamingTokens,
-            cardType: data.cardType || streamingCardType || undefined,
-            payload: data.payload || streamingCardPayload || undefined,
+            content: data.reply || streamingTokensRef.current,
+            cardType: data.cardType || streamingCardTypeRef.current || undefined,
+            payload: data.payload || streamingCardPayloadRef.current || undefined,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           };
           setMessages((prev) => [...prev, aiMsg]);
+          streamingTokensRef.current = '';
+          streamingCardTypeRef.current = null;
+          streamingCardPayloadRef.current = null;
           setStreamingTokens('');
           setStreamingCardType(null);
           setStreamingCardPayload(null);

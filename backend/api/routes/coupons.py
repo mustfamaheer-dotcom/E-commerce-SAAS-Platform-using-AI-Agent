@@ -7,6 +7,8 @@ import uuid
 
 from backend.db.database import get_db
 from backend.models import Coupon
+from backend.models.user import User
+from backend.core.auth import get_current_tenant_id, require_tenant_staff
 
 router = APIRouter(prefix="/coupons", tags=["Coupons Engine"])
 
@@ -25,11 +27,12 @@ class CouponValidatePayload(BaseModel):
 
 
 @router.get("")
-def list_coupons(tenant_id: Optional[str] = "tenant-moustafa-tech", db: Session = Depends(get_db)):
-    query = db.query(Coupon)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    coupons = query.all()
+def list_coupons(
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
+    coupons = db.query(Coupon).filter_by(tenant_id=tenant_id).all()
     return [
         {
             "id": c.id,
@@ -46,7 +49,12 @@ def list_coupons(tenant_id: Optional[str] = "tenant-moustafa-tech", db: Session 
 
 
 @router.post("")
-def create_coupon(payload: CouponCreatePayload, tenant_id: str = "tenant-moustafa-tech", db: Session = Depends(get_db)):
+def create_coupon(
+    payload: CouponCreatePayload,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
     clean_code = payload.code.upper().strip()
     existing = db.query(Coupon).filter_by(tenant_id=tenant_id, code=clean_code).first()
     if existing:
@@ -71,10 +79,8 @@ def create_coupon(payload: CouponCreatePayload, tenant_id: str = "tenant-moustaf
 @router.post("/validate")
 def validate_coupon(payload: CouponValidatePayload, tenant_id: Optional[str] = "tenant-moustafa-tech", db: Session = Depends(get_db)):
     clean_code = payload.code.upper().strip()
-    query = db.query(Coupon).filter_by(code=clean_code, is_active=True)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    coup = query.first()
+    effective_tid = tenant_id if (tenant_id and tenant_id != "all") else "tenant-moustafa-tech"
+    coup = db.query(Coupon).filter_by(code=clean_code, is_active=True, tenant_id=effective_tid).first()
     if not coup:
         raise HTTPException(status_code=404, detail="كود الكوبون غير صحيح أو منتهي الصلاحية")
 
@@ -100,11 +106,13 @@ def validate_coupon(payload: CouponValidatePayload, tenant_id: Optional[str] = "
 
 
 @router.delete("/{coupon_id}")
-def delete_coupon(coupon_id: str, tenant_id: Optional[str] = "tenant-moustafa-tech", db: Session = Depends(get_db)):
-    query = db.query(Coupon).filter_by(id=coupon_id)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    coup = query.first()
+def delete_coupon(
+    coupon_id: str,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
+    coup = db.query(Coupon).filter_by(id=coupon_id, tenant_id=tenant_id).first()
     if not coup:
         raise HTTPException(status_code=404, detail="Coupon not found")
     db.delete(coup)

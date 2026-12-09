@@ -7,6 +7,8 @@ import uuid
 
 from backend.db.database import get_db
 from backend.models import Category, Product
+from backend.models.user import User
+from backend.core.auth import get_current_tenant_id, require_tenant_staff
 
 router = APIRouter(prefix="/categories", tags=["Categories Management"])
 
@@ -21,14 +23,12 @@ class CategoryCreatePayload(BaseModel):
 
 @router.get("")
 def list_categories(tenant_id: Optional[str] = "tenant-moustafa-tech", db: Session = Depends(get_db)):
-    query = db.query(Category).filter_by(is_active=True)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    categories = query.order_by(Category.name_ar.asc()).all()
+    effective_tid = tenant_id if (tenant_id and tenant_id != "all") else "tenant-moustafa-tech"
+    categories = db.query(Category).filter_by(is_active=True, tenant_id=effective_tid).order_by(Category.name_ar.asc()).all()
 
     result = []
     for c in categories:
-        target_tid = tenant_id if tenant_id and tenant_id != 'all' else c.tenant_id
+        target_tid = effective_tid
         prods = db.query(Product).filter(
             Product.tenant_id == target_tid,
             (Product.category_id == c.id) | (Product.category_id == c.slug),
@@ -47,7 +47,12 @@ def list_categories(tenant_id: Optional[str] = "tenant-moustafa-tech", db: Sessi
 
 
 @router.post("")
-def create_category(payload: CategoryCreatePayload, tenant_id: str = "tenant-moustafa-tech", db: Session = Depends(get_db)):
+def create_category(
+    payload: CategoryCreatePayload,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
     slug = payload.slug or f"cat-{uuid.uuid4().hex[:6]}"
     cat = Category(
         id=f"cat_{uuid.uuid4().hex[:8]}",
@@ -73,18 +78,20 @@ def create_category(payload: CategoryCreatePayload, tenant_id: str = "tenant-mou
 
 
 @router.delete("/{category_id}")
-def delete_category(category_id: str, tenant_id: Optional[str] = "tenant-moustafa-tech", db: Session = Depends(get_db)):
-    query = db.query(Category).filter_by(id=category_id)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    cat = query.first()
+def delete_category(
+    category_id: str,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
+    cat = db.query(Category).filter_by(id=category_id, tenant_id=tenant_id).first()
     if not cat:
         raise HTTPException(status_code=404, detail="Category not found")
     
     # Detach products from this category
     db.query(Product).filter(
         (Product.category_id == cat.id) | (Product.category_id == cat.slug),
-        Product.tenant_id == (tenant_id if tenant_id != 'all' else cat.tenant_id)
+        Product.tenant_id == tenant_id,
     ).update({"category_id": None}, synchronize_session=False)
 
     db.delete(cat)

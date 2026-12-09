@@ -18,7 +18,7 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
-import { UserAccount } from '../../components/auth/AuthModal';
+import { UserAccount } from '../../services/auth';
 import { useAppTheme } from '../../contexts/ThemeContext';
 
 export interface ProvisionedStore {

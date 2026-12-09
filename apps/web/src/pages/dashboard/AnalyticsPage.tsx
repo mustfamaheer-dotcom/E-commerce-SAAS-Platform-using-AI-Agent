@@ -45,8 +45,8 @@ import {
 } from 'recharts';
 import { exportElementAsPdf } from '../../utils/exportPdf';
 import { exportToExcel } from '../../utils/exportExcel';
-import { useTheme } from '../../hooks/useTheme';
-import { API_BASE_URL } from '../../services/api';
+import { useAppTheme as useTheme } from '../../contexts/ThemeContext';
+import { api } from '../../services/api';
 
 interface AnalyticsPageProps {
   tenantId?: string;
@@ -218,35 +218,17 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ tenantId }) => {
   const [thinkingStep, setThinkingStep] = useState<string>('');
   const chatBottomRef = useRef<HTMLDivElement>(null);
 
-  // Typewriter streaming helper for progressive AI token appearance
-  const streamAssistantMessage = (fullText: string, onProgress: (chunk: string) => void): Promise<void> => {
-    return new Promise((resolve) => {
-      let currentIdx = 0;
-      const chunkSize = 4;
-      const interval = setInterval(() => {
-        currentIdx += chunkSize;
-        if (currentIdx >= fullText.length) {
-          onProgress(fullText);
-          clearInterval(interval);
-          resolve();
-        } else {
-          onProgress(fullText.slice(0, currentIdx));
-        }
-      }, 16);
-    });
-  };
-
   const fetchDashboardData = () => {
     setLoading(true);
-    fetch(`${API_BASE_URL}/analytics/dashboard-extended?tenant_id=${activeTid}&period=${period}`)
-      .then((res) => res.json())
+    api
+      .get<any>(`/analytics/dashboard-extended?tenant_id=${activeTid}&period=${period}`)
       .then((data) => {
         if (data && data.kpis) {
           setDashboardData(data);
         }
       })
       .catch((err) => {
-        console.error('Failed to load extended analytics, using fallback:', err);
+        console.error('Failed to load extended analytics:', err);
       })
       .finally(() => setLoading(false));
   };
@@ -259,7 +241,6 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ tenantId }) => {
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [chatMessages, isChatThinking, thinkingStep]);
 
-  // Handle AI Chat submission with realistic thinking time and typewriter effect
   const handleSendQuery = async (queryText?: string) => {
     const textToSend = (queryText || inputQuery).trim();
     if (!textToSend || isChatThinking) return;
@@ -274,67 +255,37 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({ tenantId }) => {
     setChatMessages((prev) => [...prev, userMsg]);
     setInputQuery('');
     setIsChatThinking(true);
-    setThinkingStep('تحليل استفسارك وفهم المؤشرات المطلوبة...');
-
-    const stepTimer1 = setTimeout(() => {
-      setThinkingStep('فحص سجلات المتجر وتدفق العمليات الحية...');
-    }, 700);
-
-    const stepTimer2 = setTimeout(() => {
-      setThinkingStep('استخراج الرؤى وحساب التوصيات الاستراتيجية...');
-    }, 1400);
-
-    const thinkingDelay = new Promise((res) => setTimeout(res, 2000));
+    setThinkingStep('تحليل البيانات الحية عبر المحلل الذكي...');
 
     try {
-      const fetchPromise = fetch(`${API_BASE_URL}/analytics/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: textToSend,
-          period: period,
-          tenant_id: activeTid,
-        }),
-      }).then((res) => res.json());
-
-      const [data] = await Promise.all([fetchPromise, thinkingDelay]);
-      clearTimeout(stepTimer1);
-      clearTimeout(stepTimer2);
+      const data = await api.post<any>('/analytics/chat', {
+        query: textToSend,
+        period,
+        tenant_id: activeTid,
+      });
       setIsChatThinking(false);
 
-      const replyContent =
-        data?.reply ||
-        'بناءً على فحص مؤشرات المتجر، الأداء يشهد نمواً تصاعدياً بنسبة +14.8% مع فرصة ممتازة لتعظيم الأرباح عبر حزم الإكسسوارات.';
-
-      const aiMsgId = `ai-${Date.now()}`;
-      // Add empty assistant message to begin typewriter streaming
+      const replyContent = data?.reply || 'تعذر الحصول على رد من المحلل الذكي.';
       setChatMessages((prev) => [
         ...prev,
         {
-          id: aiMsgId,
+          id: `ai-${Date.now()}`,
           role: 'assistant',
-          content: '',
+          content: replyContent,
           timestamp: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
-
-      await streamAssistantMessage(replyContent, (currentStr) => {
-        setChatMessages((prev) =>
-          prev.map((m) => (m.id === aiMsgId ? { ...m, content: currentStr } : m))
-        );
-      });
-    } catch {
-      clearTimeout(stepTimer1);
-      clearTimeout(stepTimer2);
+    } catch (err: any) {
       setIsChatThinking(false);
-      const fallbackMsg: ChatMessage = {
-        id: `ai-${Date.now()}`,
-        role: 'assistant',
-        content:
-          'فحصت بيانات المتجر: الإيرادات الحالية تسجل نمواً إيجابياً بنسبة +14.8%، ومتوسط سلة الشراء (AOV) مرتفع عند 36,535 ج.م. أنصحك بالاستفادة من ساعات الذروة المسائية لزيادة الإعلانات.',
-        timestamp: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-      };
-      setChatMessages((prev) => [...prev, fallbackMsg]);
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `ai-${Date.now()}`,
+          role: 'assistant',
+          content: err?.message || 'حدث خطأ أثناء الاتصال بخدمة التحليلات الذكية.',
+          timestamp: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
     }
   };
 

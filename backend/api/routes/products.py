@@ -7,6 +7,8 @@ import uuid
 
 from backend.db.database import get_db
 from backend.models import Product, Category
+from backend.models.user import User
+from backend.core.auth import get_current_tenant_id, require_tenant_staff
 
 router = APIRouter(prefix="/products", tags=["Product Management"])
 
@@ -47,9 +49,8 @@ def list_products(
     limit: Optional[int] = None,
     db: Session = Depends(get_db),
 ):
-    query = db.query(Product).filter_by(is_active=True)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
+    effective_tid = tenant_id if (tenant_id and tenant_id != "all") else "tenant-moustafa-tech"
+    query = db.query(Product).filter_by(is_active=True, tenant_id=effective_tid)
     if category_id and category_id not in ("ALL", "all"):
         cat_match = db.query(Category).filter(
             (Category.id == category_id) | (Category.slug == category_id) | (Category.name_ar == category_id) | (Category.name_en == category_id)
@@ -92,7 +93,8 @@ def list_products(
 @router.post("")
 def create_product(
     payload: ProductCreatePayload,
-    tenant_id: str = "tenant-moustafa-tech",
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
     db: Session = Depends(get_db),
 ):
     sku = payload.sku or f"PRD-{uuid.uuid4().hex[:6].upper()}"
@@ -126,10 +128,11 @@ def create_product(
 
 @router.get("/{product_id}")
 def get_product(product_id: str, tenant_id: Optional[str] = "tenant-moustafa-tech", db: Session = Depends(get_db)):
-    query = db.query(Product).filter((Product.id == product_id) | (Product.slug == product_id))
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    prod = query.first()
+    effective_tid = tenant_id if (tenant_id and tenant_id != "all") else "tenant-moustafa-tech"
+    prod = db.query(Product).filter(
+        Product.tenant_id == effective_tid,
+        (Product.id == product_id) | (Product.slug == product_id),
+    ).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found")
     return {
@@ -153,13 +156,11 @@ def get_product(product_id: str, tenant_id: Optional[str] = "tenant-moustafa-tec
 def update_product(
     product_id: str,
     payload: ProductUpdatePayload,
-    tenant_id: Optional[str] = "tenant-moustafa-tech",
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
     db: Session = Depends(get_db),
 ):
-    query = db.query(Product).filter_by(id=product_id)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    prod = query.first()
+    prod = db.query(Product).filter_by(id=product_id, tenant_id=tenant_id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found")
 
@@ -187,11 +188,13 @@ def update_product(
 
 
 @router.delete("/{product_id}")
-def delete_product(product_id: str, tenant_id: Optional[str] = "tenant-moustafa-tech", db: Session = Depends(get_db)):
-    query = db.query(Product).filter_by(id=product_id)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    prod = query.first()
+def delete_product(
+    product_id: str,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
+    prod = db.query(Product).filter_by(id=product_id, tenant_id=tenant_id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found")
     db.delete(prod)

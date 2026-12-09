@@ -31,7 +31,7 @@ import { RootState } from '../../store';
 import { addToCart } from '../../store/cartSlice';
 import { toggleWishlist } from '../../store/wishlistSlice';
 import { useAppTheme } from '../../contexts/ThemeContext';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 import { SpatialHeroSection } from '../../components/storefront/SpatialHeroSection';
 import { BentoProductCard } from '../../components/storefront/BentoProductCard';
 
@@ -89,8 +89,8 @@ export const StorefrontHomePage: React.FC<StorefrontHomePageProps> = ({
 
   // 1. Fetch live theme & store settings from backend
   useEffect(() => {
-    fetch(`${API_BASE_URL}/stores/me?tenant_id=${activeTid}`)
-      .then((r) => r.json())
+    api
+      .get<any>(`/stores/me?tenant_id=${activeTid}`)
       .then((data) => {
         if (data.theme?.primaryColor) {
           updateThemeColors({
@@ -102,20 +102,29 @@ export const StorefrontHomePage: React.FC<StorefrontHomePageProps> = ({
         }
         setStoreMeta({
           name: data.tenant?.name || 'المتجر الإلكتروني',
-          heroTitle: data.settings?.displayName
+          heroTitle: data.theme?.heroTitle || (data.settings?.displayName
             ? `أهلاً بكم في ${data.settings.displayName} — الإلكترونيات الأصلية`
-            : 'أفضل الأجهزة والإلكترونيات الذكية بأسعار لا تُنافس',
-          heroSubtitle: 'تسوق الآن مع ضمان محلي معتمد، تقسيط مرن عبر ValU وبطاقات Paymob، وتحويل InstaPay فوري عند الشراء.',
-          announcementText: 'شحن سريع لكافة محافظات مصر عبر بوسطة — شحن مجاني للطلبات فوق 1,000 ج.م',
+            : 'أفضل الأجهزة والإلكترونيات الذكية بأسعار لا تُنافس'),
+          heroSubtitle: data.theme?.heroSubtitle || 'تسوق الآن مع ضمان محلي معتمد، تقسيط مرن عبر ValU وبطاقات Paymob، وتحويل InstaPay فوري عند الشراء.',
+          announcementText: data.theme?.announcementText || 'شحن سريع لكافة محافظات مصر عبر بوسطة — شحن مجاني للطلبات فوق 1,000 ج.م',
           carrierRate: data.settings?.shippingZones?.default_rate || 45,
           freeShippingThreshold: data.settings?.shippingZones?.free_shipping_threshold || 1000,
         });
+        if (data.theme?.customCss && typeof document !== 'undefined') {
+          let styleEl = document.getElementById('techzone-custom-store-css') as HTMLStyleElement | null;
+          if (!styleEl) {
+            styleEl = document.createElement('style');
+            styleEl.id = 'techzone-custom-store-css';
+            document.head.appendChild(styleEl);
+          }
+          styleEl.textContent = String(data.theme.customCss);
+        }
       })
       .catch(() => {});
 
     // 2. Fetch live products from backend
-    fetch(`${API_BASE_URL}/products?tenant_id=${activeTid}`)
-      .then((r) => r.json())
+    api
+      .get<any[]>(`/products?tenant_id=${activeTid}`)
       .then((data) => {
         if (Array.isArray(data)) setProducts(data);
         else setProducts([]);
@@ -123,8 +132,8 @@ export const StorefrontHomePage: React.FC<StorefrontHomePageProps> = ({
       .catch(() => { setProducts([]); });
 
     // 3. Fetch live categories
-    fetch(`${API_BASE_URL}/categories?tenant_id=${activeTid}`)
-      .then((r) => r.json())
+    api
+      .get<any[]>(`/categories?tenant_id=${activeTid}`)
       .then((data) => {
         if (Array.isArray(data)) setCategories(data);
         else setCategories([]);

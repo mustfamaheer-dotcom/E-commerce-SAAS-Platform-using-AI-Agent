@@ -11,7 +11,7 @@ import {
   Cell,
 } from 'recharts';
 import { Users, Tag } from 'lucide-react';
-import { useTheme } from '../../hooks/useTheme';
+import { useAppTheme as useTheme } from '../../contexts/ThemeContext';
 
 export interface SegmentInfo {
   segment_name?: string;

@@ -4,7 +4,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '../../store';
 import { clearCart } from '../../store/cartSlice';
 import { CheckCircle2, CreditCard, Truck, ShieldCheck, Tag, ArrowRight, ExternalLink, PartyPopper } from 'lucide-react';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 
 const EGYPTIAN_CITIES = ['Cairo', 'Giza', 'Alexandria', 'Mansoura', 'Tanta', 'Assiut', 'Suez', 'Ismailia'];
 
@@ -39,8 +39,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ tenantId }) => {
 
   // Load store settings to inspect enabled payment methods
   useEffect(() => {
-    fetch(`${API_BASE_URL}/stores/me?tenant_id=${activeTenantId}`)
-      .then((r) => r.json())
+    api
+      .get<any>(`/stores/me?tenant_id=${activeTenantId}`)
       .then((data) => {
         if (data.settings?.paymentGateways) {
           const gws = data.settings.paymentGateways;
@@ -98,13 +98,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ tenantId }) => {
     setPromoMessage('');
 
     try {
-      const res = await fetch(`${API_BASE_URL}/coupons/validate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: formData.promoCode, subtotal, tenant_id: activeTenantId }),
+      const data = await api.post<any>('/coupons/validate', {
+        code: formData.promoCode,
+        subtotal,
+        tenant_id: activeTenantId,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'كود غير صالح');
 
       setDiscountAmount(data.discountAmount);
       setPromoMessage(data.message);
@@ -134,17 +132,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ tenantId }) => {
         promo_code: formData.promoCode,
       };
 
-      const res = await fetch(`${API_BASE_URL}/orders?tenant_id=${activeTenantId}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Tenant-ID': activeTenantId,
-        },
-        body: JSON.stringify(payload),
+      const data = await api.post<any>(`/orders?tenant_id=${activeTenantId}`, payload, {
+        'X-Tenant-ID': activeTenantId,
       });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error('فشل إتمام الطلب');
 
       window.dispatchEvent(
         new CustomEvent('techzone:order-created', {

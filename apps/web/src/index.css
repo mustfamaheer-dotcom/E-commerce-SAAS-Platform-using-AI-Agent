@@ -32,18 +32,17 @@ html, body, #root {
   color: #f8fafc;
 }
 
-body, body * {
+/* Enforce Cairo on Arabic UI elements while preserving monospace for .font-mono, code, pre, kbd */
+body {
+  font-family: 'Cairo', 'Inter', sans-serif;
+}
+
+.font-sans, .font-cairo {
   font-family: 'Cairo', 'Inter', sans-serif !important;
 }
 
-/* Force all form controls, headings, tables, codes, and text elements to Cairo */
-button, input, select, textarea, kbd, code, pre, span, p, h1, h2, h3, h4, h5, h6, table, th, td, label, div, a {
-  font-family: 'Cairo', 'Inter', sans-serif !important;
-}
-
-/* Enforce font on any font-mono or tabular-nums classes */
-.font-mono, .font-sans, .font-cairo {
-  font-family: 'Cairo', 'Inter', sans-serif !important;
+.font-mono, code, pre, kbd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
 /* Glassmorphism utility classes - Soft warm comfortable in light mode */

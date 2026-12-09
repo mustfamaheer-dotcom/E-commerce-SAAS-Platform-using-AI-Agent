@@ -1,7 +1,6 @@
 // apps/web/src/App.tsx
 import React, { useState, useEffect } from 'react';
 import { Provider, useSelector } from 'react-redux';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   BrowserRouter,
   Routes,
@@ -15,8 +14,8 @@ import { ThemeProvider, useAppTheme } from './contexts/ThemeContext';
 import { LandingPage } from './pages/landing/LandingPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
-import { getCurrentUser, setCurrentUser, UserAccount } from './services/auth';
-import { API_BASE_URL } from './services/api';
+import { fetchUserProfile, getAuthToken, getCurrentUser, setCurrentUser, UserAccount } from './services/auth';
+import { api } from './services/api';
 import { ServicesHubPage, ProvisionedStore } from './pages/hub/ServicesHubPage';
 import { AiStoreBuilderPage } from './pages/onboarding/AiStoreBuilderPage';
 import { AdminHomePage } from './pages/dashboard/AdminHomePage';
@@ -66,7 +65,7 @@ import {
 } from 'lucide-react';
 import './i18n';
 
-const queryClient = new QueryClient();
+// Removed unused QueryClient instance
 
 export type NavItemKey =
   | 'home'
@@ -239,10 +238,29 @@ const MainAppContent: React.FC = () => {
   const [liveSettings, setLiveSettings] = useState<any>(null);
 
   useEffect(() => {
+    fetchUserProfile().then((verified) => {
+      setUser(verified);
+    });
+    const handleUnauthorized = () => {
+      setUser(null);
+      if (
+        location.pathname.startsWith('/swm-admin') ||
+        location.pathname.startsWith('/hub') ||
+        location.pathname.startsWith('/onboarding') ||
+        location.pathname.startsWith('/admin')
+      ) {
+        navigate('/login');
+      }
+    };
+    window.addEventListener('techzone:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('techzone:unauthorized', handleUnauthorized);
+  }, [navigate, location.pathname]);
+
+  useEffect(() => {
     const tid = activeStore?.id || user?.tenantId;
     if (!tid) return;
-    fetch(`${API_BASE_URL}/stores/me?tenant_id=${tid}`)
-      .then((r) => r.json())
+    api
+      .get<any>(`/stores/me?tenant_id=${tid}`)
       .then((data) => {
         if (data.settings) {
           setLiveSettings(data.settings);
@@ -288,8 +306,8 @@ const MainAppContent: React.FC = () => {
 
   useEffect(() => {
     const emailParam = user?.email ? `?owner_email=${encodeURIComponent(user.email)}` : '';
-    fetch(`${API_BASE_URL}/stores${emailParam}`)
-      .then((r) => r.json())
+    api
+      .get<any[]>(`/stores${emailParam}`)
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) {
           setMerchantStores(data);
@@ -316,12 +334,12 @@ const MainAppContent: React.FC = () => {
 
   useEffect(() => {
     const tid = activeStore?.id || user?.tenantId;
-    if (!tid) {
+    if (!tid || !user || !getAuthToken()) {
       setNavBadges({ products: '0', orders: '0', customers: '0', analytics: '0' });
       return;
     }
-    fetch(`${API_BASE_URL}/analytics/summary?tenant_id=${tid}`)
-      .then((r) => r.json())
+    api
+      .get<any>(`/analytics/summary?tenant_id=${tid}`)
       .then((d) => {
         if (d) {
           const formatNum = (num: number) => {
@@ -826,15 +844,13 @@ const MainAppContent: React.FC = () => {
 
 export const App: React.FC = () => {
   return (
-    <QueryClientProvider client={queryClient}>
-      <Provider store={store}>
-        <ThemeProvider>
-          <BrowserRouter>
-            <MainAppContent />
-          </BrowserRouter>
-        </ThemeProvider>
-      </Provider>
-    </QueryClientProvider>
+    <Provider store={store}>
+      <ThemeProvider>
+        <BrowserRouter>
+          <MainAppContent />
+        </BrowserRouter>
+      </ThemeProvider>
+    </Provider>
   );
 };
 

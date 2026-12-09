@@ -10,6 +10,7 @@ from typing import Optional, Dict, Any, List
 
 from backend.db.database import get_db
 from backend.models import Tenant, StoreSettings, ThemeConfig, User
+from backend.core.auth import get_current_tenant_id, require_tenant_admin
 from backend.services.logo_analyzer import analyze_logo_and_generate_theme
 from backend.agent.llm_client import get_llm, extract_llm_text
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
@@ -426,6 +427,7 @@ def get_current_store(
             "accentColor": theme.accent_color if theme else "#10b981",
             "fontFamily": theme.font_family if theme else "Cairo, sans-serif",
             "logoUrl": theme.logo_url if theme else tenant.logo_url,
+            **(tenant.theme_config if isinstance(tenant.theme_config, dict) else {}),
         },
     }
 
@@ -433,11 +435,10 @@ def get_current_store(
 @router.put("/me")
 def update_current_store(
     payload: StoreUpdatePayload,
-    tenant_id: Optional[str] = "tenant-moustafa-tech",
-    x_tenant_id: Optional[str] = Header(None),
+    tid: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_admin),
     db: Session = Depends(get_db),
 ):
-    tid = x_tenant_id or tenant_id or "tenant-moustafa-tech"
     tenant = db.query(Tenant).filter_by(id=tid).first()
     if not tenant:
         raise HTTPException(status_code=404, detail="Store not found")
@@ -489,14 +490,13 @@ def update_current_store(
 @router.post("/me/logo")
 async def upload_logo_and_generate_theme(
     file: UploadFile = File(...),
-    tenant_id: Optional[str] = Query(None),
-    x_tenant_id: Optional[str] = Header(None),
+    effective_tid: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_admin),
     db: Session = Depends(get_db),
 ):
     """
     Analyzes uploaded logo, generates brand color palette, and persists to DB.
     """
-    effective_tid = tenant_id or x_tenant_id or "tenant-moustafa-tech"
 
     allowed_types = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
     content_type = file.content_type or ""
@@ -585,11 +585,10 @@ def get_store_theme(
 @router.put("/me/theme")
 def update_store_theme(
     payload: ThemeUpdatePayload,
-    tenant_id: Optional[str] = "tenant-moustafa-tech",
-    x_tenant_id: Optional[str] = Header(None),
-    db: Session = Depends(get_db)
+    tid: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_admin),
+    db: Session = Depends(get_db),
 ):
-    tid = x_tenant_id or tenant_id or "tenant-moustafa-tech"
     theme = db.query(ThemeConfig).filter_by(tenant_id=tid).first()
     if not theme:
         theme = ThemeConfig(tenant_id=tid)

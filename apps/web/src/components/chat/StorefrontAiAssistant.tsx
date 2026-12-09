@@ -22,7 +22,7 @@ import {
 import { RootState } from '../../store';
 import { addToCart } from '../../store/cartSlice';
 import { GenUiRegistry } from './GenUiRegistry';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 
 export interface ChatMessage {
   id: string;
@@ -147,27 +147,18 @@ export const StorefrontAiAssistant: React.FC<StorefrontAiAssistantProps> = ({
         content: m.content,
       }));
 
-      const res = await fetch(`${API_BASE_URL}/agent/orchestrate`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Tenant-ID': tenantId,
-        },
-        body: JSON.stringify({
+      const data = await api.post<any>(
+        '/agent/orchestrate',
+        {
           message: text,
           session_id: sessionId,
           tenant_id: tenantId,
           role: 'customer',
           cart_items_count: totalCartCount,
           history: historyPayload,
-        }),
-      });
-
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
-      const data = await res.json();
+        },
+        { 'X-Tenant-ID': tenantId }
+      );
 
       const aiMsg: ChatMessage = {
         id: `ai_${Date.now()}`,

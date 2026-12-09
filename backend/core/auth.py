@@ -47,15 +47,19 @@ def get_current_user(
 def require_roles(allowed_roles: List[str]):
     """Role-Based Access Control (RBAC) dependency factory."""
     def role_checker(current_user: User = Depends(get_current_user)) -> User:
-        user_role = (current_user.role or "owner").lower()
-        allowed = [r.lower() for r in allowed_roles]
-        if user_role not in allowed and "admin" not in user_role:
+        user_role = (current_user.role or "").strip().lower()
+        allowed = {r.strip().lower() for r in allowed_roles}
+        if user_role not in allowed and user_role != "admin":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Access denied: role '{current_user.role}' lacks permission for this action",
             )
         return current_user
     return role_checker
+
+
+require_tenant_admin = require_roles(["owner", "admin"])
+require_tenant_staff = require_roles(["owner", "admin", "staff"])
 
 
 def get_current_tenant_id(

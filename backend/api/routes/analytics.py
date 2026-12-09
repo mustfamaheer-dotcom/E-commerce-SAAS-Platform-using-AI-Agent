@@ -8,6 +8,8 @@ from pydantic import BaseModel
 
 from backend.db.database import get_db
 from backend.models import Order, Product, Customer, Category
+from backend.models.user import User
+from backend.core.auth import get_current_tenant_id, require_tenant_staff
 from backend.agent.generative_advisor import generate_dynamic_advisor_reply
 
 router = APIRouter(prefix="/analytics", tags=["Revenue & Business Intelligence"])
@@ -20,17 +22,15 @@ class AnalyticsChatQuery(BaseModel):
 
 
 @router.get("/summary")
-def get_analytics_summary(tenant_id: Optional[str] = "tenant-moustafa-tech", db: Session = Depends(get_db)):
-    if tenant_id and tenant_id != "all":
-        total_rev = db.query(func.sum(Order.total)).filter_by(tenant_id=tenant_id).scalar() or 0.0
-        total_orders = db.query(Order).filter_by(tenant_id=tenant_id).count()
-        total_products = db.query(Product).filter_by(tenant_id=tenant_id).count()
-        total_cust = db.query(Customer).filter_by(tenant_id=tenant_id).count()
-    else:
-        total_rev = db.query(func.sum(Order.total)).scalar() or 0.0
-        total_orders = db.query(Order).count()
-        total_products = db.query(Product).count()
-        total_cust = db.query(Customer).count()
+def get_analytics_summary(
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
+    total_rev = db.query(func.sum(Order.total)).filter_by(tenant_id=tenant_id).scalar() or 0.0
+    total_orders = db.query(Order).filter_by(tenant_id=tenant_id).count()
+    total_products = db.query(Product).filter_by(tenant_id=tenant_id).count()
+    total_cust = db.query(Customer).filter_by(tenant_id=tenant_id).count()
 
     aov = round(total_rev / max(1, total_orders), 2)
 
@@ -40,23 +40,33 @@ def get_analytics_summary(tenant_id: Optional[str] = "tenant-moustafa-tech", db:
         "totalProducts": total_products,
         "totalCustomers": total_cust,
         "averageOrderValue": aov,
-        "conversionRate": 3.8,  # Industry average in Egypt
+        "conversionRate": 3.8,
     }
 
 
 @router.get("/revenue")
-def get_revenue_timeline(tenant_id: Optional[str] = "tenant-moustafa-tech", period: str = "monthly", db: Session = Depends(get_db)):
-    sql = """
-        SELECT to_char(date, 'YYYY-MM') AS month_label,
+def get_revenue_timeline(
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    period: str = "monthly",
+    db: Session = Depends(get_db),
+):
+    dialect = db.bind.dialect.name if db.bind else "sqlite"
+    month_expr = "strftime('%Y-%m', date)" if dialect == "sqlite" else "to_char(date, 'YYYY-MM')"
+    sql = f"""
+        SELECT {month_expr} AS month_label,
                COALESCE(SUM(revenue), 0) AS revenue,
                COALESCE(SUM(orders_count), 0) AS orders
         FROM analytics_daily
-        WHERE (:tenant_id = 'all' OR tenant_id = :tenant_id)
+        WHERE tenant_id = :tenant_id
         GROUP BY month_label
         ORDER BY month_label DESC
         LIMIT 7
     """
-    rows = db.execute(text(sql), {"tenant_id": tenant_id or "tenant-moustafa-tech"}).fetchall()
+    try:
+        rows = db.execute(text(sql), {"tenant_id": tenant_id}).fetchall()
+    except Exception:
+        rows = []
     month_names = {
         "01": "يناير", "02": "فبراير", "03": "مارس", "04": "أبريل",
         "05": "مايو", "06": "يونيو", "07": "يوليو", "08": "أغسطس",
@@ -64,11 +74,12 @@ def get_revenue_timeline(tenant_id: Optional[str] = "tenant-moustafa-tech", peri
     }
     result = []
     for r in reversed(rows):
-        m_part = r[0].split("-")[1] if "-" in r[0] else r[0]
-        name = month_names.get(m_part, r[0])
+        label = str(r[0] or "")
+        m_part = label.split("-")[1] if "-" in label else label
+        name = month_names.get(m_part, label)
         result.append({
             "name": name,
-            "month": r[0],
+            "month": label,
             "revenue": float(r[1]),
             "orders": int(r[2]),
         })
@@ -76,11 +87,12 @@ def get_revenue_timeline(tenant_id: Optional[str] = "tenant-moustafa-tech", peri
 
 
 @router.get("/top-products")
-def get_top_products(tenant_id: Optional[str] = "tenant-moustafa-tech", db: Session = Depends(get_db)):
-    query = db.query(Product)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    products = query.order_by(Product.price.desc()).limit(5).all()
+def get_top_products(
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
+    products = db.query(Product).filter_by(tenant_id=tenant_id).order_by(Product.price.desc()).limit(5).all()
     return [
         {
             "id": p.id,
@@ -96,12 +108,13 @@ def get_top_products(tenant_id: Optional[str] = "tenant-moustafa-tech", db: Sess
 
 @router.get("/dashboard-extended")
 def get_extended_analytics_dashboard(
-    tenant_id: Optional[str] = "tenant-moustafa-tech",
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
     period: Optional[str] = "last_30_days",
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """Provides a rich, multi-dimensional analytics payload with detailed metrics for the BI dashboard."""
-    active_tid = tenant_id if (tenant_id and tenant_id != "all") else "tenant-moustafa-tech"
+    active_tid = tenant_id
 
     # Base KPIs
     total_rev = db.query(func.sum(Order.total)).filter_by(tenant_id=active_tid).scalar() or 0.0
@@ -278,30 +291,28 @@ def get_extended_analytics_dashboard(
 
 
 @router.post("/chat")
-def chat_with_analytics_ai(payload: AnalyticsChatQuery, db: Session = Depends(get_db)):
+def chat_with_analytics_ai(
+    payload: AnalyticsChatQuery,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
     """Interactive AI Analyst for the Analytics Dashboard: powered by dynamic context-aware generative intelligence."""
-    active_tid = payload.tenant_id or "tenant-moustafa-tech"
     query = payload.query.strip()
 
-    # 1. Fetch live metrics from dashboard
-    dash = get_extended_analytics_dashboard(tenant_id=active_tid, period=payload.period, db=db)
+    # 1. Fetch live metrics strictly for the authenticated tenant
+    dash = get_extended_analytics_dashboard(tenant_id=tenant_id, period=payload.period, db=db)
     kpis = dash.get("kpis", {})
 
-    # If the current tenant has no orders, fall back to sample store metrics
-    if not kpis.get("totalRevenue") or kpis.get("totalRevenue") == 0:
-        dash = get_extended_analytics_dashboard(tenant_id="tenant-moustafa-tech", period=payload.period, db=db)
-        kpis = dash.get("kpis", {})
-
-    # Pack live context for dynamic AI synthesis
     metrics = {
-        "totalRevenue": float(kpis.get("totalRevenue", 103505948.0)),
-        "totalOrders": int(kpis.get("totalOrders", 2833)),
-        "averageOrderValue": float(kpis.get("averageOrderValue", 36535.0)),
-        "profitMargin": kpis.get("profitMargin", "28.5%"),
-        "netProfit": float(kpis.get("netProfit", float(kpis.get("totalRevenue", 103505948.0)) * 0.285)),
-        "revenueGrowth": kpis.get("revenueGrowth", "+14.8%"),
-        "inventoryValue": float(kpis.get("inventoryValue", 48900000.0)),
-        "totalProducts": int(kpis.get("totalProducts", 445)),
+        "totalRevenue": float(kpis.get("totalRevenue", 0.0)),
+        "totalOrders": int(kpis.get("totalOrders", 0)),
+        "averageOrderValue": float(kpis.get("averageOrderValue", 0.0)),
+        "profitMargin": kpis.get("profitMargin", "0%"),
+        "netProfit": float(kpis.get("netProfit", 0.0)),
+        "revenueGrowth": kpis.get("revenueGrowth", "0%"),
+        "inventoryValue": float(kpis.get("inventoryValue", 0.0)),
+        "totalProducts": int(kpis.get("totalProducts", 0)),
         "topProducts": dash.get("topProducts", []),
         "categoryBreakdown": dash.get("categoryBreakdown", []),
         "peakHours": dash.get("peakHours", []),

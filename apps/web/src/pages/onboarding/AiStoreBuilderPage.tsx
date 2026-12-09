@@ -19,10 +19,10 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
-import { UserAccount } from '../../components/auth/AuthModal';
+import { UserAccount } from '../../services/auth';
 import { ProvisionedStore } from '../hub/ServicesHubPage';
 import { useAppTheme } from '../../contexts/ThemeContext';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 import { copyToClipboard as safeCopyToClipboard } from '../../utils/clipboard';
 
 interface Message {
@@ -253,23 +253,17 @@ export const AiStoreBuilderPage: React.FC<AiStoreBuilderPageProps> = ({
     setIsTyping(true);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/stores/onboarding/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: text,
-          step,
-          store_data: storeData,
-          history: [...messages, userMsg].map((m) => ({
-            sender: m.sender,
-            text: m.text,
-          })),
-        }),
+      const data = await api.post<any>('/stores/onboarding/chat', {
+        message: text,
+        step,
+        store_data: storeData,
+        history: [...messages, userMsg].map((m) => ({
+          sender: m.sender,
+          text: m.text,
+        })),
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.reply) {
+      if (data && data.reply) {
           // Merge updated fields from LLM extraction
           if (data.updated_fields && Object.keys(data.updated_fields).length > 0) {
             setStoreData((prev) => ({
@@ -294,7 +288,6 @@ export const AiStoreBuilderPage: React.FC<AiStoreBuilderPageProps> = ({
           setMessages((prev) => [...prev, agentReply]);
           setIsTyping(false);
           return;
-        }
       }
     } catch (err) {
       console.warn('Live onboarding agent failed, using smart fallback:', err);
@@ -485,31 +478,24 @@ export const AiStoreBuilderPage: React.FC<AiStoreBuilderPageProps> = ({
       };
 
       try {
-        const res = await fetch(`${API_BASE_URL}/stores`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: storeData.storeName || 'متجري الجديد',
-            category: storeData.category,
-            currency: 'EGP',
-            owner_name: user.name,
-            owner_email: user.email,
-            phone: user.phone,
-            theme_mode: storeData.themeMode,
-          }),
+        const json = await api.post<any>('/stores', {
+          name: storeData.storeName || 'متجري الجديد',
+          category: storeData.category,
+          currency: 'EGP',
+          owner_name: user.name,
+          owner_email: user.email,
+          phone: user.phone,
+          theme_mode: storeData.themeMode,
         });
-        if (res.ok) {
-          const json = await res.json();
-          if (json.store) {
-            createdStoreObj = {
-              ...createdStoreObj,
-              id: json.store.id,
-              slug: json.store.slug,
-              name: json.store.name,
-              adminUrl: 'http://localhost:5173' + json.store.adminUrl,
-              storefrontUrl: 'http://localhost:5173' + json.store.storefrontUrl,
-            };
-          }
+        if (json.store) {
+          createdStoreObj = {
+            ...createdStoreObj,
+            id: json.store.id,
+            slug: json.store.slug,
+            name: json.store.name,
+            adminUrl: 'http://localhost:5173' + json.store.adminUrl,
+            storefrontUrl: 'http://localhost:5173' + json.store.storefrontUrl,
+          };
         }
       } catch (err) {
         console.warn('Failed to persist store:', err);

@@ -5,19 +5,20 @@ from typing import Optional
 
 from backend.db.database import get_db
 from backend.models import Customer, Order
+from backend.models.user import User
+from backend.core.auth import get_current_tenant_id, require_tenant_staff
 
 router = APIRouter(prefix="/customers", tags=["Customer CRM"])
 
 
 @router.get("")
 def list_customers(
-    tenant_id: Optional[str] = "tenant-moustafa-tech",
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
     limit: Optional[int] = 300,
     db: Session = Depends(get_db),
 ):
-    query = db.query(Customer)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
+    query = db.query(Customer).filter_by(tenant_id=tenant_id)
     query = query.order_by(Customer.total_spent.desc())
     if limit:
         query = query.limit(limit)
@@ -39,17 +40,20 @@ def list_customers(
 
 
 @router.get("/{customer_id}")
-def get_customer(customer_id: str, tenant_id: Optional[str] = "tenant-moustafa-tech", db: Session = Depends(get_db)):
-    q = db.query(Customer).filter_by(id=customer_id)
-    if tenant_id and tenant_id != "all":
-        q = q.filter_by(tenant_id=tenant_id)
-    cust = q.first()
+def get_customer(
+    customer_id: str,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
+    cust = db.query(Customer).filter_by(id=customer_id, tenant_id=tenant_id).first()
     if not cust:
         raise HTTPException(status_code=404, detail="Customer not found")
-    oq = db.query(Order)
-    if tenant_id and tenant_id != "all":
-        oq = oq.filter_by(tenant_id=tenant_id)
-    orders = oq.filter(Order.shipping_address["phone"].astext == cust.phone).all() if cust.phone else []
+    tenant_orders = db.query(Order).filter_by(tenant_id=tenant_id).order_by(Order.created_at.desc()).all()
+    orders = [
+        o for o in tenant_orders
+        if cust.phone and isinstance(o.shipping_address, dict) and o.shipping_address.get("phone") == cust.phone
+    ]
     return {
         "id": cust.id,
         "name": cust.name,

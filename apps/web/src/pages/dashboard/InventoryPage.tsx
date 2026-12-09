@@ -1,7 +1,7 @@
 // apps/web/src/pages/dashboard/InventoryPage.tsx
 import React, { useState, useEffect } from 'react';
 import { Package, AlertTriangle, Plus, Minus, CheckCircle2, PackageSearch } from 'lucide-react';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 
 interface InventoryPageProps {
   tenantId?: string;
@@ -17,13 +17,8 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ tenantId }) => {
       return;
     }
     try {
-      const res = await fetch(`${API_BASE_URL}/inventory?tenant_id=${activeTid}`);
-      if (res.ok) {
-        const data = await res.json();
-        setItems(Array.isArray(data) ? data : []);
-      } else {
-        setItems([]);
-      }
+      const data = await api.get<any[]>(`/inventory?tenant_id=${activeTid}`);
+      setItems(Array.isArray(data) ? data : []);
     } catch (_) {
       setItems([]);
     }
@@ -35,11 +30,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ tenantId }) => {
 
   const handleAdjustStock = async (productId: string, currentStock: number, delta: number) => {
     const nextStock = Math.max(0, currentStock + delta);
-    await fetch(`${API_BASE_URL}/inventory/${productId}?tenant_id=${activeTid}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ stock_qty: nextStock }),
-    });
+    await api.put(`/inventory/${productId}?tenant_id=${activeTid}`, { stock_qty: nextStock });
     await loadInventory();
   };
 

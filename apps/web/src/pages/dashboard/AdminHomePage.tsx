@@ -25,7 +25,7 @@ import {
   Target,
   Zap,
 } from 'lucide-react';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 
 interface AdminHomePageProps {
   tenantId?: string;
@@ -65,8 +65,8 @@ export const AdminHomePage: React.FC<AdminHomePageProps> = ({
     if (!activeTid) return;
 
     // Fetch live summary data
-    fetch(`${API_BASE_URL}/analytics/summary?tenant_id=${activeTid}`)
-      .then((r) => r.json())
+    api
+      .get<any>(`/analytics/summary?tenant_id=${activeTid}`)
       .then((d) => {
         if (d) {
           const rev = Number(d.totalRevenue ?? 0);
@@ -77,25 +77,25 @@ export const AdminHomePage: React.FC<AdminHomePageProps> = ({
           setStats((prev) => ({
             ...prev,
             todayRevenue: rev,
-            revenueGrowth: rev > 0 ? '+18.4%' : '0%',
+            revenueGrowth: d.revenueGrowth || '—',
             totalOrders: orders,
-            ordersGrowth: orders > 0 ? '+9.2%' : '0%',
+            ordersGrowth: d.ordersGrowth || '—',
             activeProducts: prods,
             totalCustomers: custs,
-            customersGrowth: custs > 0 ? '+12%' : '0%',
+            customersGrowth: d.customersGrowth || '—',
             averageOrderValue: aov,
-            aovGrowth: aov > 0 ? '+6.4%' : '0%',
-            conversionRate: orders > 0 ? `${d.conversionRate || 3.8}%` : '0%',
-            netProfit: Math.round(rev * 0.285),
-            profitMargin: rev > 0 ? '28.5%' : '0%',
+            aovGrowth: d.aovGrowth || '—',
+            conversionRate: d.conversionRate !== undefined ? `${d.conversionRate}%` : '—',
+            netProfit: Number(d.netProfit ?? 0),
+            profitMargin: d.profitMargin || '—',
           }));
         }
       })
       .catch(() => {});
 
     // Fetch live orders count to get pending logistics
-    fetch(`${API_BASE_URL}/orders?tenant_id=${activeTid}`)
-      .then((r) => r.json())
+    api
+      .get<any[]>(`/orders?tenant_id=${activeTid}`)
       .then((orders) => {
         if (Array.isArray(orders)) {
           const pending = orders.filter((o) => o.status === 'PROCESSING' || o.status === 'CONFIRMED').length;
@@ -108,8 +108,8 @@ export const AdminHomePage: React.FC<AdminHomePageProps> = ({
       .catch(() => {});
 
     // Fetch live products to get accurate product count and low stock
-    fetch(`${API_BASE_URL}/products?tenant_id=${activeTid}`)
-      .then((r) => r.json())
+    api
+      .get<any[]>(`/products?tenant_id=${activeTid}`)
       .then((prods) => {
         if (Array.isArray(prods)) {
           const low = prods.filter((p) => (p.stock_qty ?? 0) <= 5).length;

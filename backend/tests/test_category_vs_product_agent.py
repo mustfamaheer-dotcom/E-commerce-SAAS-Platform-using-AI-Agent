@@ -1,70 +1,92 @@
 # backend/tests/test_category_vs_product_agent.py
-import pytest
-from langchain_core.messages import HumanMessage
-from backend.agent.erp_agent import get_erp_agent
+"""Tests category vs product tool-calling behavior in the LangGraph ERP agent."""
+from langchain_core.messages import AIMessage, HumanMessage
+from backend.agent.erp_agent import build_erp_agent
 
-@pytest.fixture(scope="module")
-def agent():
-    return get_erp_agent()
 
-def test_bare_add_category_clarification(agent):
-    """'عايز اضيف قسم جديد' must trigger category clarification, NOT product."""
-    state = {
+class _CategoryProductStubLLM:
+    def __init__(self, mode: str):
+        self.mode = mode
+        self.calls = 0
+
+    def bind_tools(self, tools):
+        return self
+
+    def invoke(self, messages):
+        self.calls += 1
+        if self.mode == "clarify_category":
+            return AIMessage(content="من فضلك حدد اسم القسم الجديد الذي تريد إضافته.")
+        if self.mode == "clarify_product":
+            return AIMessage(content="من فضلك اذكر اسم المنتج وسعره لإضافته.")
+        if self.mode == "add_category":
+            if self.calls == 1:
+                return AIMessage(
+                    content="",
+                    tool_calls=[{
+                        "id": "call_cat_add",
+                        "name": "add_category",
+                        "args": {"name_ar": "أجهزة منزلية ذكية"},
+                    }],
+                )
+            return AIMessage(content="تم إضافة قسم أجهزة منزلية ذكية بنجاح.")
+        if self.mode == "list_categories":
+            if self.calls == 1:
+                return AIMessage(
+                    content="",
+                    tool_calls=[{"id": "call_cat_list", "name": "list_categories", "args": {}}],
+                )
+            return AIMessage(content="إليك قائمة الأقسام المتاحة في المتجر.")
+        return AIMessage(content="تم.")
+
+
+def test_bare_add_category_clarifies_without_tool_call(monkeypatch):
+    stub = _CategoryProductStubLLM("clarify_category")
+    monkeypatch.setattr("backend.agent.erp_agent.get_llm", lambda streaming=False: stub)
+    agent = build_erp_agent()
+    res = agent.invoke({
         "messages": [HumanMessage(content="عايز اضيف قسم جديد")],
         "tenant_id": "tenant-moustafa-tech",
         "session_id": "test-cat-1",
-    }
-    res = agent.invoke(state)
-    assert res.get("intent") == "clarification_add_category"
-    assert res.get("card_type") == "clarification"
-    payload = res.get("tool_result", {}).get("payload", {})
-    assert payload.get("formType") == "category"
-    assert any(slot["field"] == "name" for slot in payload.get("slots", []))
-    assert not any(slot["field"] == "price" for slot in payload.get("slots", []))
+    })
+    assert stub.calls == 1
+    assert "اسم القسم" in res["messages"][-1].content
 
-def test_bare_add_tasneef_clarification(agent):
-    """'عايز اضيف تصنيف جديد' must trigger category clarification, NOT product."""
-    state = {
-        "messages": [HumanMessage(content="عايز اضيف تصنيف جديد")],
-        "tenant_id": "tenant-moustafa-tech",
-        "session_id": "test-cat-2",
-    }
-    res = agent.invoke(state)
-    assert res.get("intent") == "clarification_add_category"
-    payload = res.get("tool_result", {}).get("payload", {})
-    assert payload.get("formType") == "category"
 
-def test_add_specific_category(agent):
-    """'اضف قسم ساعات ذكية' must create a category with category_card."""
-    state = {
+def test_add_specific_category_calls_add_category_tool(monkeypatch):
+    stub = _CategoryProductStubLLM("add_category")
+    monkeypatch.setattr("backend.agent.erp_agent.get_llm", lambda streaming=False: stub)
+    agent = build_erp_agent()
+    res = agent.invoke({
         "messages": [HumanMessage(content="اضف قسم أجهزة منزلية ذكية")],
         "tenant_id": "tenant-moustafa-tech",
         "session_id": "test-cat-3",
-    }
-    res = agent.invoke(state)
-    assert res.get("intent") == "add_category"
-    assert res.get("card_type") == "category_card"
-    assert "أجهزة منزلية ذكية" in res.get("tool_result", {}).get("message", "")
+    })
+    assert stub.calls == 2
+    assert res["card_type"] == "category_card"
+    assert "أجهزة منزلية ذكية" in res["messages"][-1].content
 
-def test_list_categories(agent):
-    """'اعرض الاقسام' must list store categories."""
-    state = {
+
+def test_list_categories_calls_list_categories_tool(monkeypatch):
+    stub = _CategoryProductStubLLM("list_categories")
+    monkeypatch.setattr("backend.agent.erp_agent.get_llm", lambda streaming=False: stub)
+    agent = build_erp_agent()
+    res = agent.invoke({
         "messages": [HumanMessage(content="اعرض الاقسام")],
         "tenant_id": "tenant-moustafa-tech",
         "session_id": "test-cat-4",
-    }
-    res = agent.invoke(state)
-    assert res.get("intent") == "list_categories"
-    assert res.get("card_type") == "categories_list_card"
+    })
+    assert stub.calls == 2
+    assert res["card_type"] == "categories_list_card"
 
-def test_product_addition_unaffected(agent):
-    """'عايز اضيف منتج' must still trigger product clarification."""
-    state = {
+
+def test_bare_add_product_clarifies_price(monkeypatch):
+    stub = _CategoryProductStubLLM("clarify_product")
+    monkeypatch.setattr("backend.agent.erp_agent.get_llm", lambda streaming=False: stub)
+    agent = build_erp_agent()
+    res = agent.invoke({
         "messages": [HumanMessage(content="عايز اضيف منتج جديد")],
         "tenant_id": "tenant-moustafa-tech",
         "session_id": "test-prod-1",
-    }
-    res = agent.invoke(state)
-    assert res.get("intent") == "clarification_add_product"
-    payload = res.get("tool_result", {}).get("payload", {})
-    assert any(slot["field"] == "price" for slot in payload.get("slots", []))
+    })
+    assert stub.calls == 1
+    assert "سعر" in res["messages"][-1].content

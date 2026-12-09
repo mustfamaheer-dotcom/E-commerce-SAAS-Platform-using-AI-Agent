@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { useAppTheme } from '../../contexts/ThemeContext';
 import { LogoUploader } from '../../components/LogoUploader';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 import { copyToClipboard } from '../../utils/clipboard';
 
 interface EcommerceStudioPageProps {
@@ -88,6 +88,7 @@ export const EcommerceStudioPage: React.FC<EcommerceStudioPageProps> = ({
   const [accentColor, setAccentColor] = useState(theme.accentColor || '#10b981');
   const [selectedFont, setSelectedFont] = useState('Cairo');
   const [bannerStyle, setBannerStyle] = useState<'gradient' | 'dark' | 'mesh'>('gradient');
+  const [navPosition, setNavPosition] = useState<'top' | 'side'>('top');
   const [showTrustBadges, setShowTrustBadges] = useState(true);
 
   // Viewport Device Mode
@@ -109,31 +110,14 @@ export const EcommerceStudioPage: React.FC<EcommerceStudioPageProps> = ({
   const [agentThinkingStep, setAgentThinkingStep] = useState<string>('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
+  const [previewVersion, setPreviewVersion] = useState(0);
   const [activeTab, setActiveTab] = useState<'agent' | 'visual' | 'identity' | 'settings'>('agent');
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Typewriter progressive streaming helper for studio agent
-  const streamStudioAgentMessage = (fullText: string, onProgress: (chunk: string) => void): Promise<void> => {
-    return new Promise((resolve) => {
-      let currentIdx = 0;
-      const chunkSize = 4;
-      const interval = setInterval(() => {
-        currentIdx += chunkSize;
-        if (currentIdx >= fullText.length) {
-          onProgress(fullText);
-          clearInterval(interval);
-          resolve();
-        } else {
-          onProgress(fullText.slice(0, currentIdx));
-        }
-      }, 16);
-    });
-  };
-
   // Load existing store settings from DB
   useEffect(() => {
-    fetch(`${API_BASE_URL}/stores/me?tenant_id=${activeTid}`)
-      .then((r) => r.json())
+    api
+      .get<any>(`/stores/me?tenant_id=${activeTid}`)
       .then((data) => {
         if (data.tenant?.name) setStoreName(data.tenant.name);
         if (data.tenant?.slug) setStoreSlug(data.tenant.slug);
@@ -160,30 +144,23 @@ export const EcommerceStudioPage: React.FC<EcommerceStudioPageProps> = ({
     updateThemeColors({ primaryColor, secondaryColor, accentColor });
     try {
       await Promise.all([
-        fetch(`${API_BASE_URL}/stores/me?tenant_id=${activeTid}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: storeName,
-            shipping_zones: {
-              default_rate: parseFloat(carrierRate) || 45,
-              free_shipping_threshold: parseFloat(freeShippingThreshold) || 1000,
-              carrier: 'Bosta Express',
-            },
-          }),
+        api.put(`/stores/me?tenant_id=${activeTid}`, {
+          name: storeName,
+          shipping_zones: {
+            default_rate: parseFloat(carrierRate) || 45,
+            free_shipping_threshold: parseFloat(freeShippingThreshold) || 1000,
+            carrier: 'Bosta Express',
+          },
         }),
-        fetch(`${API_BASE_URL}/stores/me/theme?tenant_id=${activeTid}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            primary_color: primaryColor,
-            secondary_color: secondaryColor,
-            accent_color: accentColor,
-            font_family: selectedFont,
-          }),
+        api.put(`/stores/me/theme?tenant_id=${activeTid}`, {
+          primary_color: primaryColor,
+          secondary_color: secondaryColor,
+          accent_color: accentColor,
+          font_family: selectedFont,
         }),
       ]);
     } catch (_) {}
+    setPreviewVersion((v) => v + 1);
     setTimeout(() => setIsSaved(false), 3500);
   };
 
@@ -218,102 +195,98 @@ export const EcommerceStudioPage: React.FC<EcommerceStudioPageProps> = ({
     setAgentThinkingStep('تحليل الهوية واستدعاء Google Gemini لتنسيق الواجهة...');
 
     let reply = '';
+    let succeeded = false;
     try {
-      const res = await fetch(`${API_BASE_URL}/agent/studio/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: query,
-          tenant_id: activeTid,
-          current_theme: {
-            primary_color: primaryColor,
-            secondary_color: secondaryColor,
-            accent_color: accentColor,
-            font_family: selectedFont,
-            hero_title: heroTitle,
-            hero_subtitle: heroSubtitle,
-          },
-          history: agentMessages.slice(-6).map((m) => ({
-            sender: m.sender,
-            text: m.text,
-          })),
-        }),
+      const data = await api.post<any>('/agent/studio/chat', {
+        message: query,
+        tenant_id: activeTid,
+        current_theme: {
+          nav_position: navPosition,
+          primary_color: primaryColor,
+          secondary_color: secondaryColor,
+          accent_color: accentColor,
+          font_family: selectedFont,
+          hero_title: heroTitle,
+          hero_subtitle: heroSubtitle,
+        },
+        history: agentMessages.slice(-6).map((m) => ({
+          sender: m.sender,
+          text: m.text,
+        })),
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        reply = data.reply || '';
-        const mods = data.modifications || {};
+      reply = data.reply || '';
+      const mods = data.modifications || {};
+      succeeded = true;
 
-        if (mods.primary_color) {
-          setPrimaryColor(mods.primary_color);
-          updateThemeColors({ primaryColor: mods.primary_color });
-        }
-        if (mods.secondary_color) {
-          setSecondaryColor(mods.secondary_color);
-          updateThemeColors({ secondaryColor: mods.secondary_color });
-        }
-        if (mods.accent_color) {
-          setAccentColor(mods.accent_color);
-          updateThemeColors({ accentColor: mods.accent_color });
-        }
-        if (mods.font_family) {
-          setSelectedFont(mods.font_family);
-          updateThemeColors({ fontFamily: mods.font_family });
-        }
-        if (mods.hero_title) {
-          setHeroTitle(mods.hero_title);
-        }
-        if (mods.hero_subtitle) {
-          setHeroSubtitle(mods.hero_subtitle);
-        }
-        if (mods.cta_text) {
-          setCtaButtonText(mods.cta_text);
-        }
-        if (mods.announcement_text) {
-          setAnnouncementText(mods.announcement_text);
-          setIsAnnouncementActive(true);
-        }
-        if (mods.banner_style) {
-          setBannerStyle(mods.banner_style);
-        }
-        if (mods.shipping_rate !== undefined && mods.shipping_rate !== null) {
-          setCarrierRate(String(mods.shipping_rate));
-        }
-        if (mods.free_shipping_threshold !== undefined && mods.free_shipping_threshold !== null) {
-          setFreeShippingThreshold(String(mods.free_shipping_threshold));
-        }
+      if (mods.nav_position === 'top' || mods.nav_position === 'side') {
+        setNavPosition(mods.nav_position);
       }
-    } catch (err) {
+      if (typeof mods.show_announcement === 'boolean') {
+        setIsAnnouncementActive(mods.show_announcement);
+      }
+      if (typeof mods.show_trust_badges === 'boolean') {
+        setShowTrustBadges(mods.show_trust_badges);
+      }
+      if (mods.primary_color) {
+        setPrimaryColor(mods.primary_color);
+        updateThemeColors({ primaryColor: mods.primary_color });
+      }
+      if (mods.secondary_color) {
+        setSecondaryColor(mods.secondary_color);
+        updateThemeColors({ secondaryColor: mods.secondary_color });
+      }
+      if (mods.accent_color) {
+        setAccentColor(mods.accent_color);
+        updateThemeColors({ accentColor: mods.accent_color });
+      }
+      if (mods.font_family) {
+        setSelectedFont(mods.font_family);
+        updateThemeColors({ fontFamily: mods.font_family });
+      }
+      if (mods.hero_title) {
+        setHeroTitle(mods.hero_title);
+      }
+      if (mods.hero_subtitle) {
+        setHeroSubtitle(mods.hero_subtitle);
+      }
+      if (mods.cta_text) {
+        setCtaButtonText(mods.cta_text);
+      }
+      if (mods.announcement_text) {
+        setAnnouncementText(mods.announcement_text);
+        setIsAnnouncementActive(true);
+      }
+      if (mods.banner_style) {
+        setBannerStyle(mods.banner_style);
+      }
+      if (mods.shipping_rate !== undefined && mods.shipping_rate !== null) {
+        setCarrierRate(String(mods.shipping_rate));
+      }
+      if (mods.free_shipping_threshold !== undefined && mods.free_shipping_threshold !== null) {
+        setFreeShippingThreshold(String(mods.free_shipping_threshold));
+      }
+    } catch (err: any) {
       console.warn('Studio agent LLM call failed:', err);
+      reply = err?.message || 'تعذر الاتصال بمساعد الاستوديو الذكي حالياً.';
     }
 
     setIsAgentThinking(false);
-
-    if (!reply) {
-      reply = `**تم تحليل طلبك وتطبيق أفضل الممارسات التصميمية:**\n• قمت بضبط تناغم عناصر الواجهة بما يلائم استفسارك ('${query}').\n• الواجهة متصلة الآن بقاعدة البيانات وتعرض التغييرات الحية لزوار متجرك!`;
-    }
-    const agentMsgId = `a_${Date.now()}`;
     setAgentMessages((prev) => [
       ...prev,
       {
-        id: agentMsgId,
+        id: `a_${Date.now()}`,
         sender: 'agent' as const,
-        text: '',
+        text: reply || 'تعذر تنفيذ التعديل.',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       },
     ]);
 
-    await streamStudioAgentMessage(reply, (chunk) => {
-      setAgentMessages((prev) =>
-        prev.map((m) => (m.id === agentMsgId ? { ...m, text: chunk } : m))
-      );
-    });
-
-    // Save live to backend
-    try {
-      await handleSaveSettings();
-    } catch (_) {}
+    if (succeeded) {
+      try {
+        await handleSaveSettings();
+      } catch (_) {}
+    }
   };
 
   return (
@@ -1009,161 +982,13 @@ export const EcommerceStudioPage: React.FC<EcommerceStudioPageProps> = ({
                 </div>
               )}
 
-              {/* Live Storefront Component Rendering */}
-              <div className="flex-1 overflow-y-auto max-h-[520px] text-right font-sans" style={{ fontFamily: selectedFont }}>
-                {/* 1. Announcement Bar */}
-                {isAnnouncementActive && (
-                  <div
-                    className="py-1.5 px-3 text-center text-white text-[11px] font-semibold transition-colors flex items-center justify-center gap-2"
-                    style={{ backgroundColor: primaryColor }}
-                  >
-                    <span>{announcementText}</span>
-                  </div>
-                )}
-
-                {/* 2. Mini Navbar */}
-                <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-white dark:bg-slate-900">
-                  <div className="flex items-center gap-2">
-                    <div
-                      className="w-7 h-7 rounded-lg text-white flex items-center justify-center font-bold text-xs"
-                      style={{ backgroundColor: primaryColor }}
-                    >
-                      <Store className="w-4 h-4" />
-                    </div>
-                    <span className="font-bold text-xs text-slate-900 dark:text-slate-100">{storeName}</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-slate-500 text-xs">
-                    <span className="hidden sm:inline text-[11px]">الرئيسية</span>
-                    <span className="hidden sm:inline text-[11px]">المنتجات</span>
-                    <div className="relative p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                      <ShoppingBag className="w-3.5 h-3.5" />
-                      <span
-                        className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full text-white text-[9px] font-bold flex items-center justify-center"
-                        style={{ backgroundColor: primaryColor }}
-                      >
-                        3
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Hero Banner */}
-                <div
-                  className="p-5 text-white space-y-3 transition-all relative overflow-hidden"
-                  style={{
-                    background:
-                      bannerStyle === 'dark'
-                        ? 'linear-gradient(135deg, #020617 0%, #0f172a 60%, #1e293b 100%)'
-                        : bannerStyle === 'mesh'
-                        ? `radial-gradient(at 0% 0%, ${secondaryColor} 0px, transparent 50%), radial-gradient(at 100% 100%, ${primaryColor} 0px, transparent 50%), #0f172a`
-                        : `linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, ${primaryColor} 100%)`,
-                  }}
-                >
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-md text-[10px] font-semibold border border-white/20">
-                    <Zap className="w-3 h-3 text-amber-300" />
-                    <span>متاح التوصيل الفوري اليوم</span>
-                  </div>
-
-                  <h2 className="text-base sm:text-lg font-black leading-tight max-w-[90%]">
-                    {heroTitle}
-                  </h2>
-
-                  <p className="text-xs text-slate-200 line-clamp-2 leading-relaxed opacity-90 max-w-[95%]">
-                    {heroSubtitle}
-                  </p>
-
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      className="px-4 py-2 rounded-xl text-white font-bold text-xs shadow-md transition-transform hover:scale-105 flex items-center gap-2"
-                      style={{ backgroundColor: primaryColor }}
-                    >
-                      <span>{ctaButtonText}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 4. Trust Badges Strip */}
-                {showTrustBadges && (
-                  <div className="p-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] bg-slate-50 dark:bg-slate-950 border-y border-slate-100 dark:border-slate-800">
-                    <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
-                      <Truck className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-                      <span>شحن بوسطة ({carrierRate} ج.م)</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
-                      <CreditCard className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      <span>Paymob و InstaPay</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
-                      <ShieldCheck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                      <span>ضمان استبدال 14 يوم</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
-                      <Award className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span>منتجات أصلية 100%</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* 5. Mock Product Grid in Storefront */}
-                <div className="p-4 space-y-3 bg-white dark:bg-slate-900">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-bold text-xs text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                      <Tag className="w-3.5 h-3.5 text-sky-500" />
-                      <span>المنتجات الأكثر مبيعاً بالمتجر</span>
-                    </h4>
-                    <span className="text-[10px] text-sky-600 font-semibold cursor-pointer">عرض الكل</span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {/* Mock Card 1 */}
-                    <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-1.5">
-                      <div className="h-20 rounded-lg bg-slate-200 dark:bg-slate-800 flex items-center justify-center text-slate-400 text-[10px] font-bold">
-                        Asus TUF Gaming A15
-                      </div>
-                      <div className="font-bold text-[11px] text-slate-800 dark:text-slate-200 line-clamp-1">
-                        Asus TUF Gaming A15 أصلي
-                      </div>
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-black text-sky-600 dark:text-sky-400">93,033 ج.م</span>
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-600 font-bold">
-                          متوفر
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="w-full py-1 rounded-lg text-white font-bold text-[10px] shadow-2xs"
-                        style={{ backgroundColor: primaryColor }}
-                      >
-                        أضف للسلة
-                      </button>
-                    </div>
-
-                    {/* Mock Card 2 */}
-                    <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-1.5">
-                      <div className="h-20 rounded-lg bg-slate-200 dark:bg-slate-800 flex items-center justify-center text-slate-400 text-[10px] font-bold">
-                        Sony WH-1000XM5
-                      </div>
-                      <div className="font-bold text-[11px] text-slate-800 dark:text-slate-200 line-clamp-1">
-                        Sony WH-1000XM5 Wireless
-                      </div>
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-black text-sky-600 dark:text-sky-400">18,450 ج.م</span>
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-600 font-bold">
-                          باقي 5
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="w-full py-1 rounded-lg text-white font-bold text-[10px] shadow-2xs"
-                        style={{ backgroundColor: primaryColor }}
-                      >
-                        أضف للسلة
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              {/* Real Live Storefront Iframe Preview */}
+              <iframe
+                key={`${storeSlug}-${previewVersion}`}
+                src={`/store/${storeSlug}?preview=${previewVersion}`}
+                title="Live Storefront Preview"
+                className="w-full h-[540px] border-0 bg-slate-950"
+              />
             </div>
           </div>
         </div>

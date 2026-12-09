@@ -11,8 +11,11 @@ from langchain_core.messages import HumanMessage, AIMessage
 
 from backend.db.database import get_db, SessionLocal
 from backend.models import AgentSession, AgentMessage, AgentAction
+from backend.models.user import User
+from backend.core.auth import get_current_tenant_id, require_tenant_staff
 from backend.agent.erp_agent import get_erp_agent
-from backend.agent.streaming_utils import format_sse_event, throttle_tokens, THINKING_MIN_SECONDS
+from backend.agent.llm_client import extract_llm_text
+from backend.agent.streaming_utils import format_sse_event
 from backend.agent.session_manager import auto_title_session, extract_context_slots
 from backend.schemas.ai import AIQueryRequestDTO, AIResponseDTO
 from backend.services.ai_orchestrator import AIOrchestrationService
@@ -60,8 +63,12 @@ class StudioChatPayload(BaseModel):
 
 
 @router.post("/studio/chat")
-def studio_agent_chat(payload: StudioChatPayload, db: Session = Depends(get_db)):
-    tenant_id = payload.tenant_id or "tenant-moustafa-tech"
+def studio_agent_chat(
+    payload: StudioChatPayload,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
     return process_studio_copilot_chat(
         message=payload.message,
         tenant_id=tenant_id,
@@ -74,24 +81,28 @@ def studio_agent_chat(payload: StudioChatPayload, db: Session = Depends(get_db))
 @router.post("/orchestrate", response_model=AIResponseDTO)
 def orchestrate_agent_query(
     payload: AIQueryRequestDTO,
-    x_tenant_id: Optional[str] = Header(None),
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
     db: Session = Depends(get_db),
 ):
     """Production endpoint for grounded conversational AI with GenUI and structured contracts."""
-    tenant_id = x_tenant_id or payload.tenant_id or "tenant-moustafa-tech"
     service = AIOrchestrationService(db)
     return service.process_query(tenant_id=tenant_id, request=payload)
 
 
 
 @router.get("/sessions")
-def list_sessions(tenant_id: Optional[str] = None, db: Session = Depends(get_db)):
-    if not tenant_id:
-        return []
-    query = db.query(AgentSession)
-    if tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    sessions = query.order_by(AgentSession.created_at.desc()).all()
+def list_sessions(
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
+    sessions = (
+        db.query(AgentSession)
+        .filter_by(tenant_id=tenant_id)
+        .order_by(AgentSession.created_at.desc())
+        .all()
+    )
     return [
         {
             "id": s.id,
@@ -103,12 +114,16 @@ def list_sessions(tenant_id: Optional[str] = None, db: Session = Depends(get_db)
 
 
 @router.post("/sessions")
-def create_session(payload: SessionCreatePayload, tenant_id: Optional[str] = None, db: Session = Depends(get_db)):
-    actual_tid = payload.tenant_id or tenant_id or "tenant-moustafa-tech"
+def create_session(
+    payload: SessionCreatePayload,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
     sess_id = f"sess_{uuid.uuid4().hex[:8]}"
     sess = AgentSession(
         id=sess_id,
-        tenant_id=actual_tid,
+        tenant_id=tenant_id,
         title=payload.title or "محادثة جديدة",
     )
     db.add(sess)
@@ -118,21 +133,23 @@ def create_session(payload: SessionCreatePayload, tenant_id: Optional[str] = Non
 
 
 @router.get("/sessions/{session_id}")
-def get_session_history(session_id: str, tenant_id: Optional[str] = None, db: Session = Depends(get_db)):
+def get_session_history(
+    session_id: str,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
     sess = db.query(AgentSession).filter_by(id=session_id).first()
     if not sess:
-        if tenant_id and tenant_id != "all":
-            sess = AgentSession(
-                id=session_id,
-                tenant_id=tenant_id,
-                title="محادثة رئيسية",
-            )
-            db.add(sess)
-            db.commit()
-            db.refresh(sess)
-        else:
-            return {"session": {"id": session_id, "title": "محادثة جديدة"}, "messages": []}
-    elif tenant_id and tenant_id != "all" and sess.tenant_id != tenant_id:
+        sess = AgentSession(
+            id=session_id,
+            tenant_id=tenant_id,
+            title="محادثة رئيسية",
+        )
+        db.add(sess)
+        db.commit()
+        db.refresh(sess)
+    elif sess.tenant_id != tenant_id:
         return {
             "session": {"id": session_id, "title": "محادثة جديدة"},
             "messages": [],
@@ -161,11 +178,13 @@ def get_session_history(session_id: str, tenant_id: Optional[str] = None, db: Se
 
 
 @router.delete("/sessions/{session_id}")
-def delete_session(session_id: str, tenant_id: Optional[str] = None, db: Session = Depends(get_db)):
-    query = db.query(AgentSession).filter_by(id=session_id)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    sess = query.first()
+def delete_session(
+    session_id: str,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
+    sess = db.query(AgentSession).filter_by(id=session_id, tenant_id=tenant_id).first()
     if not sess:
         raise HTTPException(status_code=404, detail="Session not found")
     db.delete(sess)
@@ -174,11 +193,14 @@ def delete_session(session_id: str, tenant_id: Optional[str] = None, db: Session
 
 
 @router.patch("/sessions/{session_id}")
-def update_session(session_id: str, payload: SessionUpdatePayload, tenant_id: Optional[str] = None, db: Session = Depends(get_db)):
-    query = db.query(AgentSession).filter_by(id=session_id)
-    if tenant_id and tenant_id != "all":
-        query = query.filter_by(tenant_id=tenant_id)
-    sess = query.first()
+def update_session(
+    session_id: str,
+    payload: SessionUpdatePayload,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
+    sess = db.query(AgentSession).filter_by(id=session_id, tenant_id=tenant_id).first()
     if not sess:
         raise HTTPException(status_code=404, detail="Session not found")
     if payload.title is not None and payload.title.strip():
@@ -189,8 +211,12 @@ def update_session(session_id: str, payload: SessionUpdatePayload, tenant_id: Op
 
 
 @router.post("/chat")
-def process_agent_chat(payload: ChatMessagePayload, db: Session = Depends(get_db)):
-    tenant_id = payload.tenant_id
+def process_agent_chat(
+    payload: ChatMessagePayload,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+    db: Session = Depends(get_db),
+):
     session_id = payload.session_id
 
     msg_text = payload.effective_message
@@ -245,8 +271,9 @@ def process_agent_chat(payload: ChatMessagePayload, db: Session = Depends(get_db
 
     agent = get_erp_agent()
     slots = extract_context_slots(db_history)
+    user_text = payload.effective_message
     state = {
-        "messages": history_messages if history_messages else [HumanMessage(content=payload.message)],
+        "messages": history_messages if history_messages else [HumanMessage(content=user_text)],
         "tenant_id": tenant_id,
         "session_id": session_id,
         "context_slots": slots,
@@ -259,11 +286,12 @@ def process_agent_chat(payload: ChatMessagePayload, db: Session = Depends(get_db
         if (isinstance(m, AIMessage) or getattr(m, "type", "") == "ai" or getattr(m, "role", "") == "assistant")
     ]
     tool_output = result.get("tool_result") or {}
-    if ai_messages and ai_messages[-1].content and ai_messages[-1].content.strip() != effective_message.strip():
-        reply_text = ai_messages[-1].content
+    last_ai_text = extract_llm_text(ai_messages[-1]) if ai_messages else ""
+    if last_ai_text and last_ai_text.strip() != user_text.strip():
+        reply_text = last_ai_text
     else:
         reply_text = tool_output.get("message") or "تم تنفيذ طلبك بنجاح."
-    card_type = result.get("card_type", "text")
+    card_type = result.get("card_type") or "text"
 
     # Save assistant message
     ai_msg_id = f"msg_{uuid.uuid4().hex[:8]}"
@@ -287,18 +315,14 @@ def process_agent_chat(payload: ChatMessagePayload, db: Session = Depends(get_db
 
 
 @router.post("/chat/stream")
-async def stream_agent_chat(payload: ChatMessagePayload):
+async def stream_agent_chat(
+    payload: ChatMessagePayload,
+    tenant_id: str = Depends(get_current_tenant_id),
+    _: User = Depends(require_tenant_staff),
+):
     """
     Server-Sent Events endpoint for streaming agent responses.
-    Emits:
-      - thinking: agent is reasoning or fetching data
-      - tool_call: tool is executing
-      - token: streaming typewriter token
-      - card: rich generated UI card payload
-      - done: stream finished with final output
-      - error: error occurred
     """
-    tenant_id = payload.tenant_id
     session_id = payload.session_id or f"sess_{uuid.uuid4().hex[:8]}"
 
     stream_msg = payload.effective_message
@@ -306,8 +330,11 @@ async def stream_agent_chat(payload: ChatMessagePayload):
     async def event_generator():
         db = SessionLocal()
         try:
-            # Session verification
+            # Session verification with tenant isolation
             existing_sess = db.query(AgentSession).filter_by(id=session_id).first()
+            if existing_sess and existing_sess.tenant_id != tenant_id:
+                yield format_sse_event("error", {"error": "Unauthorized access to session"})
+                return
             if not existing_sess:
                 new_sess = AgentSession(id=session_id, tenant_id=tenant_id, title=stream_msg[:35])
                 db.add(new_sess)
@@ -324,29 +351,13 @@ async def stream_agent_chat(payload: ChatMessagePayload):
             db.add(u_msg)
             db.commit()
 
-            # 1. Multi-Step Deep Thinking Phase
             yield format_sse_event("thinking", {
                 "status": "thinking",
                 "step": 1,
-                "message": "🧠 تحليل الاستعلام واستنباط الأهداف التجارية...",
+                "message": "جاري تحليل طلبك والوصول للبيانات الحية...",
             })
-            await asyncio.sleep(0.7)
 
-            yield format_sse_event("thinking", {
-                "status": "thinking",
-                "step": 2,
-                "message": "📊 استعلام قاعدة البيانات ومطابقة سجلات المبيعات الحية...",
-            })
-            await asyncio.sleep(0.7)
-
-            yield format_sse_event("thinking", {
-                "status": "thinking",
-                "step": 3,
-                "message": "💡 صياغة الاستجابة الاستشارية الذكية والتوصيات المباشرة...",
-            })
-            await asyncio.sleep(0.5)
-
-            # 2. History & state
+            # History & state
             db_history = (
                 db.query(AgentMessage)
                 .filter_by(session_id=session_id)
@@ -369,36 +380,62 @@ async def stream_agent_chat(payload: ChatMessagePayload):
                 "context_slots": slots,
             }
 
-            # 3. Execution
-            yield format_sse_event("tool_call", {
-                "tool": "erp_execution_engine",
-                "status": "running",
-                "message": "جاري معالجة البيانات واستخراج النتائج...",
-            })
+            # Real LangGraph event & token streaming
+            streamed_tokens: List[str] = []
+            tool_output: Dict[str, Any] = {}
+            card_type = "text"
+            final_state: Dict[str, Any] = {}
 
-            result = agent.invoke(state)
-            messages = result.get("messages", [])
-            ai_messages = [
-                m for m in messages
-                if (isinstance(m, AIMessage) or getattr(m, "type", "") == "ai" or getattr(m, "role", "") == "assistant")
-            ]
-            tool_output = result.get("tool_result") or {}
-            if ai_messages and ai_messages[-1].content and ai_messages[-1].content.strip() != stream_msg.strip():
-                reply_text = ai_messages[-1].content
+            async for event in agent.astream_events(state, version="v2"):
+                ev_type = event.get("event")
+                ev_name = event.get("name", "")
+                ev_data = event.get("data") or {}
+
+                if ev_type == "on_tool_start":
+                    yield format_sse_event("tool_call", {
+                        "tool": ev_name,
+                        "status": "running",
+                        "message": f"جاري تنفيذ {ev_name}...",
+                    })
+                elif ev_type == "on_tool_end":
+                    yield format_sse_event("tool_call", {
+                        "tool": ev_name,
+                        "status": "done",
+                    })
+                elif ev_type == "on_chat_model_stream":
+                    chunk = ev_data.get("chunk")
+                    if chunk is not None and not getattr(chunk, "tool_call_chunks", None):
+                        token_text = extract_llm_text(chunk)
+                        if token_text:
+                            streamed_tokens.append(token_text)
+                            yield format_sse_event("token", {"token": token_text})
+                elif ev_type == "on_chain_end" and ev_name == "LangGraph":
+                    out = ev_data.get("output")
+                    if isinstance(out, dict):
+                        final_state = out
+
+            if final_state:
+                tool_output = final_state.get("tool_result") or {}
+                card_type = final_state.get("card_type") or "text"
+                messages = final_state.get("messages", [])
+                ai_messages = [
+                    m for m in messages
+                    if (isinstance(m, AIMessage) or getattr(m, "type", "") == "ai" or getattr(m, "role", "") == "assistant")
+                ]
+                last_ai_text = extract_llm_text(ai_messages[-1]) if ai_messages else ""
+                reply_text = last_ai_text or "".join(streamed_tokens) or tool_output.get("message") or "تم تنفيذ طلبك بنجاح."
             else:
-                reply_text = tool_output.get("message") or "تم تنفيذ طلبك بنجاح."
-            card_type = result.get("card_type", "text")
+                reply_text = "".join(streamed_tokens) or "تم تنفيذ طلبك بنجاح."
 
-            # 4. Emit rich card if any
+            if not streamed_tokens and reply_text:
+                yield format_sse_event("token", {"token": reply_text})
+
+            # Emit rich card if any
             if card_type and card_type != "text":
                 yield format_sse_event("card", {
                     "card_type": card_type,
                     "payload": tool_output.get("payload", tool_output),
                 })
-
-            # 5. Stream response tokens (typewriter feel)
-            async for chunk in throttle_tokens(reply_text, chunk_size=4):
-                yield format_sse_event("token", {"token": chunk})
 
             # 6. Save assistant message to DB
             ai_msg_id = f"msg_{uuid.uuid4().hex[:8]}"

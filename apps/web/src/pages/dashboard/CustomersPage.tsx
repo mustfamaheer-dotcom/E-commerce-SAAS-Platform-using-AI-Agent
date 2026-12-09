@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Crown } from 'lucide-react';
 import { Users, UserX } from 'lucide-react';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 
 interface CustomersPageProps {
   tenantId?: string;
@@ -17,8 +17,8 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({ tenantId }) => {
       setCustomers([]);
       return;
     }
-    fetch(`${API_BASE_URL}/customers?tenant_id=${activeTid}`)
-      .then((r) => r.json())
+    api
+      .get<any[]>(`/customers?tenant_id=${activeTid}`)
       .then((data) => {
         if (Array.isArray(data)) setCustomers(data);
         else setCustomers([]);

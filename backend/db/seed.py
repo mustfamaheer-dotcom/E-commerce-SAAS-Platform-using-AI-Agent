@@ -1,4 +1,5 @@
 # backend/db/seed.py
+import os
 import sys
 from pathlib import Path
 
@@ -90,6 +91,7 @@ def seed_database():
         db.add(theme)
 
         # 4. Owner User
+        from backend.core.security import hash_password
         owner = User(
             id="user-owner-01",
             tenant_id=tenant_id,
@@ -97,7 +99,7 @@ def seed_database():
             full_name="مصطفى ماهر",
             phone="+20 102 345 6789",
             role="owner",
-            password_hash="pbkdf2:sha256:owner_secret_hash",
+            password_hash=hash_password(os.getenv("SEED_OWNER_PASSWORD", "TechZone@2026")),
         )
         db.add(owner)
 

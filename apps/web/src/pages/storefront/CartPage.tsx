@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '../../store';
 import { removeFromCart, updateQuantity, applyDiscount } from '../../store/cartSlice';
-import { API_BASE_URL } from '../../services/api';
+import { api } from '../../services/api';
 import {
   Trash2,
   Plus,
@@ -44,17 +44,7 @@ export const CartPage: React.FC<CartPageProps> = ({
     setCouponSuccess(null);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/coupons/validate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: inputCoupon, subtotal }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.detail || 'الكوبون غير صالح');
-      }
-
+      const data = await api.post<any>('/coupons/validate', { code: inputCoupon, subtotal });
       dispatch(applyDiscount({ code: data.code, amount: data.discountAmount }));
       setCouponSuccess(data.message);
     } catch (err: any) {

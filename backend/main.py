@@ -1,5 +1,6 @@
 # backend/main.py
 """FastAPI Entrypoint for Intelligent ERP + AI Agent E-Commerce Platform."""
+from contextlib import asynccontextmanager
 import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,27 +22,35 @@ from backend.api.routes.auth import router as auth_router
 from backend.core.middleware import RequestTracingMiddleware, register_error_handlers
 from backend.db.database import init_db
 
-# Ensure all database tables exist on startup and default store data is seeded
-init_db()
-try:
-    from backend.db.seed import seed_database
-    seed_database()
-except Exception:
-    pass
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Ensure all database tables exist on startup and default store data is seeded
+    init_db()
+    try:
+        from backend.db.seed import seed_database
+        seed_database()
+    except Exception:
+        pass
+    yield
+
 
 app = FastAPI(
     title="Intelligent ERP + AI Agent E-Commerce API",
     description="Full ERP + Autonomous Egyptian AI Agent Multi-Tenant Platform",
     version="2.0.0",
+    lifespan=lifespan,
 )
 
 # SaaS Observability & Standard Error Handlers
 app.add_middleware(RequestTracingMiddleware)
 register_error_handlers(app)
 
+_cors_raw = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+_cors_origins = [o.strip() for o in _cors_raw.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

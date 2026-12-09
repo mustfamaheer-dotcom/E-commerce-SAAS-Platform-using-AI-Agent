@@ -1,6 +1,8 @@
 // apps/web/src/hooks/useAgentStream.ts
 import { useState, useCallback, useRef } from 'react';
-import { API_BASE_URL } from '../services/api';
+import { createParser } from 'eventsource-parser';
+import { API_BASE_URL, clearStoredAuth } from '../services/api';
+import { getAuthToken } from '../services/auth';
 
 export interface StreamCallbacks {
   onThinking?: (message?: string) => void;
@@ -29,12 +31,21 @@ export function useAgentStream() {
       abortControllerRef.current = new AbortController();
 
       try {
+        const token = getAuthToken();
         const response = await fetch(`${API_BASE_URL}/agent/chat/stream`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
           body: JSON.stringify(payload),
           signal: abortControllerRef.current.signal,
         });
+
+        if (response.status === 401) {
+          clearStoredAuth();
+          throw new Error('انتهت صلاحية الجلسة، يرجى تسجيل الدخول مرة أخرى.');
+        }
 
         if (!response.ok) {
           throw new Error(`Streaming failed: HTTP ${response.status}`);
@@ -45,35 +56,13 @@ export function useAgentStream() {
           throw new Error('ReadableStream not supported by browser');
         }
 
-        const decoder = new TextDecoder('utf-8');
-        let buffer = '';
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const parts = buffer.split('\n\n');
-          buffer = parts.pop() || '';
-
-          for (const block of parts) {
-            const lines = block.split('\n');
-            let eventType = 'message';
-            let dataStr = '';
-
-            for (const line of lines) {
-              if (line.startsWith('event:')) {
-                eventType = line.replace('event:', '').trim();
-              } else if (line.startsWith('data:')) {
-                dataStr = line.replace('data:', '').trim();
-              }
-            }
-
-            if (!dataStr) continue;
+        const parser = createParser({
+          onEvent(event) {
+            const eventType = event.event || 'message';
+            if (!event.data) return;
 
             try {
-              const data = JSON.parse(dataStr);
-
+              const data = JSON.parse(event.data);
               if (eventType === 'thinking') {
                 setThinkingStatus(data.message || 'وكيل تيك زون يفكر...');
                 callbacks?.onThinking?.(data.message);
@@ -94,7 +83,14 @@ export function useAgentStream() {
             } catch (err) {
               console.error('Failed to parse SSE JSON block:', err);
             }
-          }
+          },
+        });
+
+        const decoder = new TextDecoder('utf-8');
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parser.feed(decoder.decode(value, { stream: true }));
         }
       } catch (err: any) {
         if (err.name !== 'AbortError') {
@@ -118,10 +114,10 @@ export function useAgentStream() {
   }, []);
 
   return {
-    isStreaming,
-    thinkingStatus,
-    currentTool,
     sendStreamMessage,
     abortStream,
+    isStreaming,
+    currentTool,
+    thinkingStatus,
   };
 }
